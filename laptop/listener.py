@@ -8,9 +8,7 @@
 """
 
 import argparse
-import configparser
 import hmac
-import ipaddress
 import json
 import logging
 import logging.handlers
@@ -27,21 +25,20 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-import displays
-from adb import Adb, AdbError
-from player import Player, PlayerError
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "shared"))
 
-ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_CONFIG = ROOT / "config.ini"
-EXAMPLE_CONFIG = ROOT / "config.example"
+import displays  # noqa: E402
+from adb import Adb, AdbError  # noqa: E402
+from player import Player, PlayerError  # noqa: E402
+from settings import (  # noqa: E402
+    DEFAULT_CONFIG, EXAMPLE_CONFIG, ROOT, ConfigError,
+    number, read_config, require_ip, require_token, set_config_value,
+)
+
 LOG_DIR = ROOT / "logs"
-PLACEHOLDER_TOKEN = "CHANGE_ME"
+PHONE_COPY = "/sdcard/Download/flickcast.ini"
 
 log = logging.getLogger("flickcast")
-
-
-class ConfigError(Exception):
-    pass
 
 
 class ToggleError(Exception):
@@ -55,45 +52,8 @@ class ToggleError(Exception):
 # --- config -----------------------------------------------------------------
 
 
-def read_config(path):
-    path = Path(path)
-    if not path.exists():
-        raise ConfigError(f"{path} does not exist. Run: python listener.py init")
-    parser = configparser.ConfigParser(interpolation=None)
-    try:
-        parser.read(path, encoding="utf-8-sig")
-    except configparser.Error as err:
-        raise ConfigError(f"{path} is not valid: {err}") from err
-    for section in ("shared", "laptop"):
-        if not parser.has_section(section):
-            raise ConfigError(f"{path} has no [{section}] section. Compare it with config.example.")
-    return parser
-
-
-def require_token(parser):
-    token = parser.get("shared", "token", fallback="").strip()
-    if token == PLACEHOLDER_TOKEN or len(token) < 16:
-        raise ConfigError("Set token in config.ini to a random value of 16 or more characters.")
-    return token
-
-
-def require_phone_ip(parser):
-    text = parser.get("shared", "phone_ip", fallback="").strip()
-    try:
-        return str(ipaddress.IPv4Address(text))
-    except ValueError:
-        raise ConfigError(f"phone_ip in config.ini is not an IP address: '{text}'") from None
-
-
-def set_config_value(path, key, value):
-    """Change one value and keep every comment in the file."""
-    text = Path(path).read_text("utf-8-sig")
-    text, count = re.subn(
-        rf"^{re.escape(key)}[ \t]*=.*$", lambda _: f"{key} = {value}", text, count=1, flags=re.MULTILINE
-    )
-    if not count:
-        raise ConfigError(f"{path} has no '{key} =' line to update.")
-    Path(path).write_text(text, "utf-8")
+def load(path):
+    return read_config(path, "Run: python laptop/listener.py init")
 
 
 def find_program(name, configured):
@@ -119,8 +79,8 @@ def find_program(name, configured):
 def build_adb(parser):
     return Adb(
         [find_program("adb", parser.get("laptop", "adb_path", fallback="").strip())],
-        require_phone_ip(parser),
-        parser.getint("laptop", "adb_port", fallback=5555),
+        require_ip(parser, "phone_ip"),
+        int(number(parser, "laptop", "adb_port", 5555)),
         parser.get("laptop", "phone_serial", fallback="").strip(),
     )
 
@@ -368,7 +328,7 @@ def cmd_init(args):
 
 
 def cmd_pair(args):
-    read_config(args.config)
+    load(args.config)
     adb = Adb([find_program("adb", "")], "0.0.0.0")
     adb.start_server()
     devices = adb.usb_devices()
@@ -386,15 +346,21 @@ def cmd_pair(args):
     set_config_value(args.config, "phone_ip", match.group(1))
     set_config_value(args.config, "phone_serial", ready[0])
     print(f"Phone IP is {match.group(1)}, saved to {args.config}.")
-    adb = build_adb(read_config(args.config))
+    adb = build_adb(load(args.config))
     adb.enable_wireless(ready[0])
     time.sleep(1)  # adb on the phone restarts to open the port
     adb.ensure_connected()
-    print("Wireless adb works. You can unplug the cable.")
+    print("Wireless adb works.")
+    code, output = adb.run("-s", ready[0], "push", str(Path(args.config).resolve()), PHONE_COPY, timeout=15)
+    if code == 0:
+        print("Copied config.ini to the phone's Download folder. In Termux, run: python flick.py setup")
+    else:
+        print(f"config.ini could not be copied to the phone: {output}")
+    print("You can unplug the cable.")
 
 
 def cmd_displays(args):
-    parser = read_config(args.config) if Path(args.config).exists() else None
+    parser = load(args.config) if Path(args.config).exists() else None
     found = displays.list_displays()
     for display in found:
         print(display.describe())
@@ -403,7 +369,7 @@ def cmd_displays(args):
 
 
 def cmd_check(args):
-    parser = read_config(args.config)
+    parser = load(args.config)
     require_token(parser)
     failed = False
     try:
@@ -450,11 +416,11 @@ def make_server(parser, local_test=False):
         adb, player,
         tv_display=laptop.get("tv_display", "auto"),
         require_screen_on=laptop.getboolean("require_screen_on", True),
-        cooldown=laptop.getfloat("cooldown_seconds", 2.0),
-        start_timeout=laptop.getfloat("start_timeout_seconds", 12.0),
+        cooldown=number(parser, "laptop", "cooldown_seconds", 2),
+        start_timeout=number(parser, "laptop", "start_timeout_seconds", 12),
     )
     host, allowed = ("127.0.0.1", {"127.0.0.1"}) if local_test else ("0.0.0.0", {adb.phone_ip})
-    port = parser.getint("shared", "port", fallback=8765)
+    port = int(number(parser, "shared", "port", 8765))
     try:
         return Server((host, port), caster, require_token(parser), allowed)
     except OSError as err:
@@ -464,9 +430,10 @@ def make_server(parser, local_test=False):
 def cmd_serve(args):
     setup_logging()
     try:
-        parser = read_config(args.config)
+        parser = load(args.config)
+        interval = number(parser, "laptop", "keepalive_seconds", 60)
         server = make_server(parser, args.local_test)
-    except ConfigError as err:
+    except (ConfigError, ValueError) as err:
         log.error("%s", err)
         return 1
 
@@ -475,7 +442,6 @@ def cmd_serve(args):
             server.caster.adb.start_server()
         except (AdbError, OSError) as err:
             log.warning("%s", err)
-        interval = parser.getfloat("laptop", "keepalive_seconds", fallback=60.0)
         if interval > 0:
             server.caster.keep_connected(interval)
 

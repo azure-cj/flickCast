@@ -15,6 +15,7 @@ sys.path.insert(0, str(HERE.parent / "laptop"))
 
 import displays  # noqa: E402
 import listener  # noqa: E402
+import settings  # noqa: E402
 from adb import Adb  # noqa: E402
 from player import Player  # noqa: E402
 
@@ -30,7 +31,7 @@ UP = {"usb": "", "tls": False, "connected": True, "listening": True, "authorized
 class FakeAdb(Adb):
     """The real class, with the one direct network call answered from the phone file."""
 
-    def port_open(self, timeout=1.0):
+    def port_open(self, timeout=1.5):
         return json.loads(Path(os.environ["FAKE_PHONE"]).read_text())["listening"]
 
 
@@ -210,6 +211,17 @@ class FailureCase(ListenerCase):
         self.build({"connected": False, "authorized": False})
         self.assertIn("tap Allow", self.call()[1]["message"])
 
+    def test_background_check_asks_for_approval_only_once(self):
+        self.build({"connected": False, "authorized": False})
+        adb = self.caster.adb
+        tries = []
+        real_connect = adb.connect
+        adb.connect = lambda: tries.append(1) or real_connect()
+        self.assertEqual([adb.refresh() for _ in range(3)], [False] * 3)
+        self.assertEqual(len(tries), 1)
+        self.set_phone(connected=False)
+        self.assertEqual(self.call()[1]["state"], "playing")
+
     def test_missing_tv_explains(self):
         self.build(monitors=(SCREEN,))
         self.assertIn("TV is not connected", self.call()[1]["message"])
@@ -290,19 +302,19 @@ class ConfigCase(unittest.TestCase):
         return path
 
     def test_example_is_refused_until_edited(self):
-        parser = listener.read_config(listener.EXAMPLE_CONFIG)
-        with self.assertRaises(listener.ConfigError):
-            listener.require_token(parser)
+        parser = settings.read_config(settings.EXAMPLE_CONFIG, "")
+        with self.assertRaises(settings.ConfigError):
+            settings.require_token(parser)
 
     def test_edit_keeps_comments(self):
-        path = self.write("[shared]\n# note about token\ntoken = CHANGE_ME\nphone_ip =\nport = 1\n[laptop]\n")
-        listener.set_config_value(path, "token", r"a\1b%c")
-        listener.set_config_value(path, "phone_ip", "10.0.0.2")
+        path = self.write("[shared]\n# note about token\ntoken = CHANGE_ME\nphone_ip =\nport = 1\n[laptop]\n[phone]\n[flick]\n")
+        settings.set_config_value(path, "token", r"a\1b%c")
+        settings.set_config_value(path, "phone_ip", "10.0.0.2")
         self.assertEqual(
             path.read_text("utf-8"),
-            "[shared]\n# note about token\ntoken = a\\1b%c\nphone_ip = 10.0.0.2\nport = 1\n[laptop]\n",
+            "[shared]\n# note about token\ntoken = a\\1b%c\nphone_ip = 10.0.0.2\nport = 1\n[laptop]\n[phone]\n[flick]\n",
         )
-        self.assertEqual(listener.read_config(path).get("shared", "token"), r"a\1b%c")
+        self.assertEqual(settings.read_config(path, "").get("shared", "token"), r"a\1b%c")
 
 
 if __name__ == "__main__":

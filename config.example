@@ -34,3 +34,41 @@ adb_port = 5555
 # Leave empty to find the winget install.
 scrcpy_path =
 adb_path =
+
+[phone]
+# Names of your home Wi-Fi, separated by commas. Flicks do nothing on any other
+# network. "flick.py setup" fills in the one you are on.
+home_ssid =
+# Shortest time between two flicks.
+cooldown_seconds = 4
+# Buzz when the TV changes, and show a message when something fails.
+feedback = yes
+# "flick.py setup" fills these in from "termux-sensor -l".
+gyro_sensor =
+accel_sensor =
+# How often to read them. Android updates them about every 66 ms.
+sensor_ms = 20
+
+[flick]
+# "flick.py suggest" works these out from your own recordings. See the README.
+#
+# Rotation axis of the flick. -x tips the top edge away from you.
+axis = -x
+# How fast the flick must get, in rad/s. The main setting: raise it if ordinary
+# handling triggers, lower it if real flicks are missed.
+peak_rotation = 7
+# Speed at which a burst of motion starts and ends, in rad/s.
+start_rotation = 3
+# Longest a flick can take.
+max_duration_ms = 350
+# How far it turns, in degrees.
+min_angle = 20
+max_angle = 165
+# How much of the rotation must be around the axis, from 0 to 1.
+axis_share = 0.7
+# Smallest jerk, in m/s2 on top of gravity.
+min_jolt = 4
+# Fastest average motion allowed just before it, in rad/s.
+calm_rotation = 2.5
+# How long to watch afterwards for shaking or pocketing.
+after_ms = 300

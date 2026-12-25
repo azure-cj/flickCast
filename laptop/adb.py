@@ -22,6 +22,7 @@ class Adb:
         self.phone_ip = phone_ip
         self.port = port
         self.phone_serial = phone_serial
+        self.waiting_for_approval = False
         self.serial = f"{phone_ip}:{port}"
 
     def run(self, *args, timeout=5):
@@ -75,8 +76,11 @@ class Adb:
         if code != 0:
             raise AdbError(f"The phone refused to turn on wireless adb: {output or 'no answer'}")
 
-    def port_open(self, timeout=1.0):
-        """Ask the port directly: adb itself can take 20 s to notice nobody is there."""
+    def port_open(self, timeout=1.5):
+        """Ask the port directly: adb itself can take 20 s to notice nobody is there.
+
+        Under a second would be too short: one lost packet is resent only after that.
+        """
         try:
             socket.create_connection((self.phone_ip, self.port), timeout).close()
             return True
@@ -110,13 +114,18 @@ class Adb:
         """
         self.run("disconnect", self.serial, timeout=3)
         code, output = self.run("connect", self.serial, timeout=timeout)
+        self.waiting_for_approval = "authenticat" in output
         if re.match(r"(already )?connected to ", output):
             return None
         return output if code is not None and output else "timed out"
 
     def refresh(self):
         """Quietly bring the link back if possible. Returns whether it is up."""
-        return self.wakefulness() is not None or (self.port_open() and self.connect() is None)
+        if self.wakefulness() is not None:
+            return True
+        if self.waiting_for_approval:
+            return False  # each new try would pop up the phone's prompt again
+        return self.port_open(timeout=3) and self.connect() is None
 
     def ensure_connected(self, phone_is_here=False):
         """Return the phone's wakefulness, reconnecting first if the link dropped.

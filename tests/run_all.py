@@ -1,4 +1,8 @@
-"""Run every test in its own process, a few at a time."""
+"""Run every test in its own process, a few at a time.
+
+    python tests/run_all.py           everything
+    python tests/run_all.py phone     only tests with "phone" in their name
+"""
 
 import concurrent.futures
 import subprocess
@@ -28,6 +32,7 @@ def main():
     sys.path.insert(0, str(ROOT))
     began = time.monotonic()
     tests = list(names(unittest.defaultTestLoader.discover(str(ROOT / "tests"), top_level_dir=str(ROOT))))
+    tests = [t for t in tests if all(word in t for word in sys.argv[1:])]
     with concurrent.futures.ThreadPoolExecutor(5) as pool:
         results = list(pool.map(run, tests))
     failed = [r for r in results if r[1] != 0]
