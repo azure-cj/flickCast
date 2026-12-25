@@ -67,7 +67,13 @@ fun FlickCastTheme(content: @Composable () -> Unit) {
 }
 
 @Composable
-fun MainScreen(state: State, app: App, onAllowNotifications: () -> Unit, onAllowBackground: () -> Unit) {
+fun MainScreen(
+    state: State,
+    app: App,
+    onAllowNotifications: () -> Unit,
+    onAllowBackground: () -> Unit,
+    onAllowAutoStart: () -> Unit,
+) {
     Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).safeDrawingPadding(), Alignment.TopCenter) {
         Column(
             Modifier.widthIn(max = 600.dp).padding(horizontal = 16.dp, vertical = 24.dp),
@@ -82,6 +88,14 @@ fun MainScreen(state: State, app: App, onAllowNotifications: () -> Unit, onAllow
                         "Otherwise Android can close flickCast, and flicks stop working.",
                         "Allow",
                         onAllowBackground,
+                    )
+                }
+                if (state.suggestAutoStart) {
+                    Notice(
+                        "Let it start by itself",
+                        "This phone closes apps that are not allowed to auto-start. Switch flickCast on in its list.",
+                        "Open the list",
+                        onAllowAutoStart,
                     )
                 }
                 if (!state.canNotify) {

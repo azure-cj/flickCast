@@ -48,7 +48,6 @@ android {
     lint {
         // Android 17 blocks access to the local network until the app asks for it.
         disable += "OldTargetApi"
-        textReport = true
     }
 }
 

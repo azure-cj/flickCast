@@ -1,10 +1,12 @@
 package io.github.azurecj.flickcast
 
+import android.app.Activity
 import android.app.Application
 import android.app.ForegroundServiceStartNotAllowedException
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Network
 import android.os.PowerManager
 import android.util.Log
@@ -44,6 +46,8 @@ data class State(
     val suggestion: Suggestion? = null,
     val canNotify: Boolean = true,
     val canRunInBackground: Boolean = true,
+    /** Some phones have their own list of apps that may start by themselves. */
+    val suggestAutoStart: Boolean = false,
 ) {
     /** Whether the motion sensors should be on. */
     val listening get() = pairing != null && enabled && screenOn && home != null && recording == null
@@ -111,7 +115,19 @@ class App : Application() {
         it.copy(
             canNotify = getSystemService(NotificationManager::class.java).areNotificationsEnabled(),
             canRunInBackground = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName),
+            suggestAutoStart = !prefs.getBoolean("auto_start_seen", false) &&
+                packageManager.resolveActivity(AUTO_START, PackageManager.ResolveInfoFlags.of(0)) != null,
         )
+    }
+
+    /** Android has no way to tell whether flickCast is allowed in that list, so this asks only once. */
+    fun openAutoStart(from: Activity) {
+        prefs.edit { putBoolean("auto_start_seen", true) }
+        try {
+            from.startActivity(AUTO_START)
+        } catch (err: Exception) { // missing, or not open to other apps
+            note("The auto-start list did not open: ${err.message}")
+        }
     }
 
     fun addMovement(text: String, flick: Boolean) = state.update {
@@ -141,6 +157,10 @@ class App : Application() {
 
     private companion object {
         const val MAX_LOG = 200_000
+
+        /** Infinix, Tecno and itel. */
+        val AUTO_START: Intent = Intent()
+            .setClassName("com.transsion.phonemaster", "com.cyin.himgr.autostart.AutoStartActivity")
         val logThread = Dispatchers.IO.limitedParallelism(1)
     }
 }

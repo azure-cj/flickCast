@@ -2,22 +2,20 @@
 
 Flick your Android phone toward the TV and its screen appears fullscreen on the TV. Flick again to stop.
 
-The TV is only a second monitor for a Windows laptop. The phone notices the flick and tells the laptop, and the laptop opens [scrcpy](https://github.com/Genymobile/scrcpy) on the TV over Wi-Fi.
+The TV is only a second monitor for a Windows laptop. An app on the phone notices the flick and tells the laptop, and the laptop opens [scrcpy](https://github.com/Genymobile/scrcpy) on the TV over Wi-Fi.
 
 ```
-phone (Termux)                      laptop (Windows)                TV (HDMI)
-flick.py  -- "toggle" over HTTP -->  listener.py  -- starts scrcpy -->  phone screen
-          <-- picture and sound over wireless adb --
+phone                            laptop (Windows)                    TV (HDMI)
+flickCast app  -- "toggle" -->   listener.py  -- starts scrcpy -->   phone screen
+               <-- picture and sound over wireless adb --
 ```
-
-It has been tested with simulated motion and stand-ins for the phone and scrcpy. The thresholds in `config.example` are starting points, so record your own flicks before relying on them ([Tuning](#tuning)).
 
 ## What you need
 
 - Windows 10 or 11, with Git (`winget install --exact Git.Git`) and Python 3.12 or newer from python.org. If the Python installer offers "Add python.exe to PATH", tick it. Open a new PowerShell window afterwards.
 - A TV on HDMI, with Windows set to **Extend** (Win+P)
-- An Android 12 or newer phone with a gyroscope, on the same Wi-Fi as the laptop
-- A USB cable for the first setup
+- An Android 13 or newer phone with a gyroscope, on the same Wi-Fi as the laptop
+- A USB cable for the setup
 
 ## Setup
 
@@ -35,20 +33,25 @@ python laptop\listener.py displays
 
 In your router, reserve the current addresses of the laptop and the phone so they never change.
 
-### 2. Pair the phone, once, over USB
+### 2. Phone
 
-1. On the phone, open **Settings > About phone** and tap **Build number** seven times. On some phones it is one level deeper, under the version or software information.
-2. Open **Developer options** and turn on **USB debugging**.
-3. Connect the phone to your home Wi-Fi and plug it into the laptop.
-4. Run this. On the phone, tick **Always allow from this computer** first, then tap **Allow**. If it asks a second time, do the same again:
+1. Download `flickCast.apk` from the [latest release](https://github.com/azure-cj/flickCast/releases/latest) on the phone and open it. Android asks once whether your browser may install apps.
+2. Open **Settings > About phone** and tap **Build number** seven times. On some phones it is one level deeper, under the version or software information.
+3. Open **Developer options** and turn on **USB debugging**.
+
+### 3. Pair them, once, over USB
+
+Connect the phone to your home Wi-Fi, plug it into the laptop, unlock it, and run:
 
 ```powershell
 python laptop\listener.py pair
 ```
 
-This turns on wireless adb, saves the phone's address, and copies `config.ini` to the phone's Download folder.
+On the phone, tick **Always allow from this computer** first, then tap **Allow**. If it asks a second time, do the same again.
 
-### 3. Start the listener
+This turns on wireless adb, saves the phone's address, and gives the app the laptop's address and the token. The app then opens on the phone. Allow what it asks for, or Android will close it after a while.
+
+### 4. Start the listener
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File laptop\install.ps1
@@ -56,119 +59,55 @@ powershell -ExecutionPolicy Bypass -File laptop\install.ps1
 
 This starts the listener now and at every login, without a window. It also adds a firewall rule that lets only the phone in, which is why Windows asks for permission. Undo both with `-Remove`.
 
-### 4. Phone
-
-1. Install **Termux**, **Termux:API** and **Termux:Boot**, all three from [F-Droid](https://f-droid.org/packages/com.termux/). Copies from different stores don't work together, and the Google Play version lacks the sensor commands.
-2. Turn **Location** on, and set the Termux:API app's location permission to **Allow all the time**. Android hides the Wi-Fi name otherwise.
-3. In Termux:
-
-```sh
-termux-setup-storage
-pkg update && pkg install python git termux-api
-git clone https://github.com/azure-cj/flickCast ~/flickCast
-cd ~/flickCast/phone
-python flick.py setup
-```
-
-`setup` takes in the config, remembers the Wi-Fi you are on as home, finds the sensors, and tests every part. Then try the whole chain without a flick:
-
-```sh
-python flick.py send
-```
-
-### 5. Keep it running
-
-1. Open Termux:Boot once.
-2. In Termux:
-
-```sh
-mkdir -p ~/.termux/boot
-cp ~/flickCast/phone/boot.sh ~/.termux/boot/flickcast.sh
-nohup sh ~/.termux/boot/flickcast.sh >/dev/null 2>&1 &
-```
-
-3. Stop Android from closing it:
-   - Set battery use to **Unrestricted** for all three Termux apps.
-   - Allow all three to auto-start. On Infinix and Tecno this is usually under **Phone Master > Auto-start management**.
-   - Lock Termux in the recent apps list.
-   - In Developer options, turn on **Disable child process restrictions**.
-
-The wake lock uses some battery. The sensors are only on while the screen is on and you are at home.
+In the app, tap **Start or stop without a flick** to try the whole chain. Then try a flick: hold the phone upright, facing you, and tip its top edge sharply toward the TV.
 
 ## Tuning
 
-Your grip and your phone decide what a flick looks like, so record a few. If flickCast is running, stop it first with `pkill -f flick.py`.
+Your grip and your phone decide what a flick looks like. If flicks are missed, or everyday movement starts the mirror, either move the slider in the app or let it learn:
 
-```sh
-cd ~/flickCast/phone
-python flick.py log flick      # 10 flicks, one each time it says NOW
-python flick.py log other      # a minute of pocketing, putting down, walking
-python flick.py suggest        # compares them and prints settings
-python flick.py suggest --save # the same, and puts them in config.ini
-```
+1. Tap **Record 10 flicks** and flick once each time the phone buzzes. Flick the way you really will: hard practice flicks lead to settings that are too strict.
+2. Tap **Record everyday movement** and handle the phone as usual for a minute, without flicking.
+3. The app compares its current settings with better ones and lets you choose. It uses all recordings, and leaves out missed cues and flicks much weaker than the rest.
 
-Hold the phone upright, facing you, and tip its top edge sharply toward the TV. Flick the way you really will: hard practice flicks lead to a threshold that is too strict.
+**Recent movements** in the app says why a movement did or didn't count:
 
-`suggest` says how many of your flicks the old and new settings catch, and how often ordinary handling sets them off. It leaves out missed cues and flicks much weaker than the rest. More recordings make it more reliable, and it uses all of them. Delete files from `recordings/` to start over.
-
-To see why a movement did or didn't count, watch it live:
-
-```sh
-python flick.py run --verbose
-```
-
-| It says | Change in `[flick]` |
+| It says | On real flicks, this helps |
 | --- | --- |
-| `too gentle` on real flicks | lower `peak_rotation` |
-| `too slow` on real flicks | raise `max_duration_ms` |
-| `turned N degrees` on real flicks | widen `min_angle` or `max_angle` |
-| `wrong direction` on real flicks | record flicks and use `suggest`, which finds the right `axis` |
-| `no jolt` on real flicks | lower `min_jolt` |
-| `already moving before it` on real flicks | raise `calm_rotation` |
-| `put down on something` on real flicks | let the phone swing back a little instead of stopping dead |
-| ordinary handling counts as a flick | raise `peak_rotation` by 1, then `min_jolt` |
-
-After changing settings, start flickCast again:
-
-```sh
-pkill -f flick.py
-nohup sh ~/.termux/boot/flickcast.sh >/dev/null 2>&1 &
-```
+| too gentle | Move the slider toward Lighter. |
+| wrong direction, too slow, turned N degrees, no jolt | Record 10 flicks. |
+| already moving before it | Hold the phone still for a moment first. |
+| put down on something | Let the phone swing back a little instead of stopping dead. |
 
 ## Settings
 
-Everything is in `config.ini`, and [`config.example`](config.example) explains each line. The phone and the laptop each have their own copy, and `token`, `laptop_ip`, `phone_ip` and `port` must match. After changing the laptop's copy, run `install.ps1` again.
+The laptop's settings are in `config.ini`, and [`config.example`](config.example) explains each line. After changing them, run `install.ps1` again. After changing the token or an address, run `pair` first.
 
 ## When something goes wrong
 
-Two commands test each part and say what to fix:
+This tests the TV, scrcpy and the connection to the phone, and says what to fix:
 
 ```powershell
 python laptop\listener.py check
 ```
 
-```sh
-python flick.py check
-```
-
-Failures also show up on the phone as a message. The logs are `logs/listener.log` and `logs/scrcpy.log` on the laptop, and `logs/flick.log` on the phone.
+When a flick fails, the phone shows why. The laptop's logs are `logs/listener.log` and `logs/scrcpy.log`, and `python laptop\listener.py phone-log` shows the app's.
 
 | Problem | What to do |
 | --- | --- |
 | "Wireless adb is off on the phone" | The phone restarted, which turns it off. Plug it into the laptop by USB and flick again. |
-| "This phone's IP is now ..." | Plug the phone in and run `pair`, then `install.ps1` on the laptop and `python flick.py setup` on the phone. Start flickCast on the phone again. To stop this happening, reserve the address in the router. |
-| The same message after every screen lock | Some phones close adb when locked. Pair **Wireless debugging** as below, and turn it on when needed. |
+| The same message after every screen lock | Some phones close adb when locked. In Developer options, set **Default USB configuration** to **No data transfer**. If that doesn't help, pair **Wireless debugging** as below, and turn it on when needed. |
+| "This phone's address changed" | Plug the phone in, then run `pair` and `install.ps1` again. To stop this happening, reserve the address in the router. |
+| Flicks stop working after a while | Android closed the app. Allow the battery and auto-start requests in the app, and lock flickCast in the list of recent apps. On Infinix and Tecno, the auto-start list is in **Phone Master**. |
 | "The TV is not connected" | Turn the TV on, pick the right HDMI input, and set Win+P to Extend. |
 | The sound comes from the laptop | Choose the TV as the output device in Windows sound settings. |
 | The picture stutters | In `scrcpy_args`, lower `--video-bit-rate` to `4M` or `--max-size` to `1280`. |
 | The picture froze | The Wi-Fi dropped. The mirror closes by itself after about 10 seconds. |
 | Black picture after unlocking | A known problem on some phones. Flick twice to restart the mirror. |
-| Flicks stop working after a while | Android froze Termux:API. In Developer options, set **Suspend execution for cached apps** to Disabled. |
 | Nothing works with the laptop closed | Closing the lid puts it to sleep. Change that in Windows power settings. |
 
 **Recovering without a cable.** Turn on **Wireless debugging** in Developer options, choose **Pair device with pairing code**, and run `adb pair` on the laptop with the address and code it shows. After a restart, turning on Wireless debugging is then enough.
 
-**After a week without use.** The phone forgets a laptop it hasn't seen for 7 days. Plug it in, run `pair` again, then `python flick.py setup` on the phone. Your tuning is kept.
+**After a week without use.** The phone forgets a laptop it hasn't seen for 7 days. Plug it in and run `pair` again, or turn on **Disable adb authorization timeout** in Developer options.
 
 ## Testing by hand
 
@@ -187,11 +126,13 @@ curl.exe -X POST -H "Authorization: Bearer YOUR_TOKEN" http://127.0.0.1:8765/tog
 
 Afterwards, press Ctrl+C in the first window and run `Start-ScheduledTask flickCast`.
 
-`/start`, `/stop` and `GET /status` work the same way. `python tests\run_all.py` runs the automated tests. They need Windows, but no phone or TV.
+`/start`, `/stop` and `GET /status` work the same way. `python tests\run_all.py` runs the automated tests. They need Windows, but no phone or TV. GitHub builds and tests the app on every push.
 
 ## Security
 
 - The listener answers only the phone's IP address, and only with the right token. The firewall rule blocks everyone else before that.
+- The app works only on the Wi-Fi where the laptop is, and sends the token only after the laptop has proved that it knows it.
 - The token travels over plain HTTP, so your Wi-Fi password is what keeps it private. All it can do is start and stop the mirror.
+- The app asks for no access to your location, files or screen. Its settings can only be changed in the app and over adb.
 - Wireless adb is the bigger door. While it is on, anyone on your Wi-Fi can ask to connect, and the phone shows a prompt. Never approve one you didn't expect. Restarting the phone turns it off.
 - `config.ini` holds the token and is never committed.

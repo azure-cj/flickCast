@@ -40,6 +40,7 @@ class MainActivity : ComponentActivity() {
                         app,
                         onAllowNotifications = { askToNotify.launch(Manifest.permission.POST_NOTIFICATIONS) },
                         onAllowBackground = ::askForBackground,
+                        onAllowAutoStart = { app.openAutoStart(this) },
                     )
                 }
             }

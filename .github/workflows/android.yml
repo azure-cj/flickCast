@@ -47,7 +47,7 @@ jobs:
             export ANDROID_KEYSTORE="$RUNNER_TEMP/release.p12"
             echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$ANDROID_KEYSTORE"
           fi
-          gradle testReleaseUnitTest lintRelease assembleRelease --console=plain
+          gradle testDebugUnitTest lintRelease assembleRelease --continue --console=plain
           mv app/build/outputs/apk/release/app-release*.apk "$RUNNER_TEMP/flickCast.apk"
 
       - name: What the tests and lint found

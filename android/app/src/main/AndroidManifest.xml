@@ -13,6 +13,11 @@
     <uses-feature android:name="android.hardware.sensor.accelerometer" />
     <uses-feature android:name="android.hardware.sensor.gyroscope" />
 
+    <!-- To open the auto-start list on Infinix, Tecno and itel phones. -->
+    <queries>
+        <package android:name="com.transsion.phonemaster" />
+    </queries>
+
     <application
         android:name=".App"
         android:allowBackup="false"
