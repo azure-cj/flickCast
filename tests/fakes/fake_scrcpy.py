@@ -19,7 +19,7 @@ if mode == "nowindow":
 
 root = tkinter.Tk()
 root.title(options["window-title"])
-root.geometry("160x60+0+0")
+root.geometry(f"160x60+{options['window-x']}+{options['window-y']}")
 if mode == "stubborn":
     root.protocol("WM_DELETE_WINDOW", lambda: None)
 if mode == "drop":

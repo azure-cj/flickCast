@@ -9,7 +9,8 @@
 [CmdletBinding(SupportsShouldProcess)]
 param(
     [switch]$Remove,
-    [switch]$FirewallOnly  # used by the script itself for the administrator part
+    [switch]$FirewallOnly,  # these two are for the script itself, for the administrator part
+    [string]$Pythonw
 )
 
 $ErrorActionPreference = 'Stop'
@@ -43,7 +44,7 @@ function Set-Firewall {
     $phone = [ipaddress](Get-Setting 'phone_ip')
     $null = New-NetFirewallRule -Name $name -DisplayName 'flickCast listener (phone only)' `
         -Direction Inbound -Action Allow -Protocol TCP -LocalPort $port `
-        -RemoteAddress $phone.ToString() -Program (Get-Pythonw) -Profile Any
+        -RemoteAddress $phone.ToString() -Program $Pythonw -Profile Any
 }
 
 if ($FirewallOnly) {
@@ -54,7 +55,7 @@ if (-not $Remove) {
     if (-not (Test-Path -LiteralPath $config)) { throw 'config.ini does not exist. Run: python laptop\listener.py init' }
     $phone = Get-Setting 'phone_ip'
     $null = Get-Setting 'phone_serial'  # only there once the phone has been paired
-    $pythonw = Get-Pythonw
+    $Pythonw = Get-Pythonw
 }
 
 # --- firewall, as administrator ---
@@ -65,7 +66,8 @@ if ($isAdmin -or $WhatIfPreference) {
     Set-Firewall
 } else {
     $arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -FirewallOnly"
-    if ($Remove) { $arguments += ' -Remove' }
+    # The administrator window could find another Python, so it is told which one.
+    if ($Remove) { $arguments += ' -Remove' } else { $arguments += " -Pythonw `"$Pythonw`"" }
     Write-Host 'Windows will ask for permission to change the firewall.'
     try {
         $admin = Start-Process powershell -Verb RunAs -ArgumentList $arguments -PassThru -Wait
@@ -77,17 +79,21 @@ if ($isAdmin -or $WhatIfPreference) {
 
 $task = Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
 if ($task -and $PSCmdlet.ShouldProcess("Scheduled task $name", 'Stop and remove')) {
-    Stop-ScheduledTask -TaskName $name
-    Unregister-ScheduledTask -TaskName $name -Confirm:$false
+    try {
+        Stop-ScheduledTask -TaskName $name -ErrorAction Stop
+        Unregister-ScheduledTask -TaskName $name -Confirm:$false -ErrorAction Stop
+    } catch {
+        throw "The login task could not be replaced ($_). If it was installed from an administrator window, run this from one too."
+    }
 }
 if ($Remove) {
-    Write-Host 'flickCast no longer starts at login, and its firewall rule is gone.'
+    if (-not $WhatIfPreference) { Write-Host 'flickCast no longer starts at login, and its firewall rule is gone.' }
     exit 0
 }
 
 $me = [Security.Principal.WindowsIdentity]::GetCurrent().Name
 $definition = @{
-    Action    = New-ScheduledTaskAction -Execute $pythonw -Argument "`"$listener`" serve" -WorkingDirectory $PSScriptRoot
+    Action    = New-ScheduledTaskAction -Execute $Pythonw -Argument "`"$listener`" serve" -WorkingDirectory $PSScriptRoot
     Trigger   = New-ScheduledTaskTrigger -AtLogOn -User $me
     Principal = New-ScheduledTaskPrincipal -UserId $me -LogonType Interactive -RunLevel Limited
     # The defaults would stop it on battery and after three days, and run it (and
@@ -96,7 +102,7 @@ $definition = @{
         -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew -Priority 5 `
         -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
 }
-if ($PSCmdlet.ShouldProcess("Scheduled task $name", "Run $pythonw at login")) {
+if ($PSCmdlet.ShouldProcess("Scheduled task $name", "Run $Pythonw at login")) {
     $null = Register-ScheduledTask -TaskName $name -Description 'Shows the phone on the TV when it is flicked.' @definition
     Start-ScheduledTask -TaskName $name
     Start-Sleep -Seconds 3

@@ -14,7 +14,7 @@ It has been tested with simulated motion and stand-ins for the phone and scrcpy.
 
 ## What you need
 
-- Windows 10 or 11, with Python 3.12 or newer from python.org
+- Windows 10 or 11, with Git (`winget install --exact Git.Git`) and Python 3.12 or newer from python.org. If the Python installer offers "Add python.exe to PATH", tick it. Open a new PowerShell window afterwards.
 - A TV on HDMI, with Windows set to **Extend** (Win+P)
 - An Android 12 or newer phone with a gyroscope, on the same Wi-Fi as the laptop
 - A USB cable for the first setup
@@ -109,7 +109,7 @@ python flick.py suggest --save # the same, and puts them in config.ini
 
 Hold the phone upright, facing you, and tip its top edge sharply toward the TV. Flick the way you really will: hard practice flicks lead to a threshold that is too strict.
 
-`suggest` says how many of your flicks the old and new settings catch, and how often ordinary handling sets them off. More recordings make it more reliable, and it uses all of them. Delete files from `recordings/` to start over.
+`suggest` says how many of your flicks the old and new settings catch, and how often ordinary handling sets them off. It leaves out missed cues and flicks much weaker than the rest. More recordings make it more reliable, and it uses all of them. Delete files from `recordings/` to start over.
 
 To see why a movement did or didn't count, watch it live:
 
@@ -125,9 +125,15 @@ python flick.py run --verbose
 | `wrong direction` on real flicks | record flicks and use `suggest`, which finds the right `axis` |
 | `no jolt` on real flicks | lower `min_jolt` |
 | `already moving before it` on real flicks | raise `calm_rotation` |
+| `put down on something` on real flicks | let the phone swing back a little instead of stopping dead |
 | ordinary handling counts as a flick | raise `peak_rotation` by 1, then `min_jolt` |
 
-Restart `flick.py` after changing its settings.
+After changing settings, start flickCast again:
+
+```sh
+pkill -f flick.py
+nohup sh ~/.termux/boot/flickcast.sh >/dev/null 2>&1 &
+```
 
 ## Settings
 
@@ -150,7 +156,7 @@ Failures also show up on the phone as a message. The logs are `logs/listener.log
 | Problem | What to do |
 | --- | --- |
 | "Wireless adb is off on the phone" | The phone restarted, which turns it off. Plug it into the laptop by USB and flick again. |
-| "This phone's IP is now ..." | Update `phone_ip` on both devices and run `install.ps1` again. Reserve the address in the router. |
+| "This phone's IP is now ..." | Plug the phone in and run `pair`, then `install.ps1` on the laptop and `python flick.py setup` on the phone. Start flickCast on the phone again. To stop this happening, reserve the address in the router. |
 | The same message after every screen lock | Some phones close adb when locked. Pair **Wireless debugging** as below, and turn it on when needed. |
 | "The TV is not connected" | Turn the TV on, pick the right HDMI input, and set Win+P to Extend. |
 | The sound comes from the laptop | Choose the TV as the output device in Windows sound settings. |
@@ -162,7 +168,7 @@ Failures also show up on the phone as a message. The logs are `logs/listener.log
 
 **Recovering without a cable.** Turn on **Wireless debugging** in Developer options, choose **Pair device with pairing code**, and run `adb pair` on the laptop with the address and code it shows. After a restart, turning on Wireless debugging is then enough.
 
-**After a week without use.** The phone forgets a laptop it hasn't seen for 7 days. Plug it in and run `pair` again.
+**After a week without use.** The phone forgets a laptop it hasn't seen for 7 days. Plug it in, run `pair` again, then `python flick.py setup` on the phone. Your tuning is kept.
 
 ## Testing by hand
 
@@ -178,6 +184,8 @@ In another window, with the token from `config.ini`:
 ```powershell
 curl.exe -X POST -H "Authorization: Bearer YOUR_TOKEN" http://127.0.0.1:8765/toggle
 ```
+
+Afterwards, press Ctrl+C in the first window and run `Start-ScheduledTask flickCast`.
 
 `/start`, `/stop` and `GET /status` work the same way. `python tests\run_all.py` runs the automated tests. They need Windows, but no phone or TV.
 

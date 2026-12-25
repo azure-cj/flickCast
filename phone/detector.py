@@ -9,6 +9,7 @@ handling fails at least one of these tests:
 
     pocketing      slower, turns further, and ends upside down
     putting down   slower, and then lies perfectly still
+    tossing        weightless afterwards
     shaking        more than one burst
     walking        no strong burst, and no calm moment before one
     turning        the rotation is around another axis
@@ -204,12 +205,16 @@ class Detector:
         """None while still watching, '' for a flick, or why it is not one."""
         if speed >= max(self.t.start_rotation, 0.6 * self.pending.peak):
             return "more than one burst, like shaking"
+        # Different readings only: one that is merely repeated proves nothing.
+        falling = {s.accel for s in self.samples if sample.t - s.t <= 0.15}
+        if len(falling) >= 2 and all(norm(a) < 3.0 for a in falling):
+            return "tossed"
         if (sample.t - self.pending.end) * 1000 < self.t.after_ms:
             return None
         recent = [s for s in self.samples if sample.t - s.t <= 0.12]
         x, y, z = (sum(s.accel[i] for s in recent) / len(recent) for i in range(3))
         if y < -6.0 or z < -4.0:
             return "ended upside down or face down"
-        if z > 9.0 and sum(norm(s.gyro) for s in recent) / len(recent) < 0.08:
-            return "put down on something"  # a hand is never this still
+        if z > 9.0 and sum(norm(s.gyro) for s in recent) / len(recent) < 0.03:
+            return "put down on something"  # stiller than a hand can hold it
         return ""

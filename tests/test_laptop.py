@@ -162,6 +162,42 @@ class ToggleCase(ListenerCase):
         self.monitors = [SCREEN, TV]
         self.assertEqual(self.call()[1]["state"], "playing")
 
+    def test_mirror_survives_closing_the_lid(self):
+        self.build()
+        self.assertEqual(self.call()[0], 200)
+        self.monitors = [displays.Display(0, "LG TV", "HDMI", False, True, False, 0, 0, 1366, 768)]
+        time.sleep(1.5)
+        self.assertTrue(self.player.is_running())
+
+    def test_mirror_moved_to_the_laptop_screen_is_closed(self):
+        self.build()
+        self.assertEqual(self.call()[0], 200)
+        self.monitors = [displays.Display(0, "Laptop screen", "built-in", True, True, False, 1366, 0, 1366, 768),
+                         displays.Display(1, "LG TV", "HDMI", False, False, False, 2732, 0, 1920, 1080)]
+        time.sleep(1.5)
+        self.assertFalse(self.player.is_running())
+
+    def test_mirror_survives_an_unreadable_layout(self):
+        self.build()
+        self.assertEqual(self.call()[0], 200)
+
+        def locked():
+            raise displays.DisplayError("The laptop is locked.")
+
+        self.caster.find_displays = locked
+        time.sleep(1.5)
+        self.assertTrue(self.player.is_running())
+
+    def test_leftover_mirror_is_watched_after_a_restart(self):
+        self.build()
+        self.assertEqual(self.call()[0], 200)
+        restarted = listener.Caster(self.caster.adb, Player(self.player.command, title=TITLE),
+                                    find_displays=lambda: [SCREEN])
+        restarted.tv_check_seconds = 0.2
+        restarted.watch_tv()
+        time.sleep(1.5)
+        self.assertFalse(self.player.is_running())
+
     def test_mirror_that_drops_can_be_started_again(self):
         self.build(fake="drop")
         self.assertEqual(self.call("/start")[0], 200)
@@ -210,6 +246,19 @@ class FailureCase(ListenerCase):
     def test_unauthorized_phone_explains(self):
         self.build({"connected": False, "authorized": False})
         self.assertIn("tap Allow", self.call()[1]["message"])
+
+    def test_unapproved_phone_on_usb_explains(self):
+        self.build({"connected": False, "listening": False, "usb": "unauthorized"})
+        self.assertIn("tap Allow", self.call()[1]["message"])
+
+    def test_background_check_reconnects_after_approval(self):
+        self.build({"connected": False, "authorized": False})
+        adb = self.caster.adb
+        self.assertFalse(adb.refresh())
+        self.set_phone()  # the user taps Allow
+        self.assertTrue(adb.refresh())
+        self.set_phone(connected=False)
+        self.assertTrue(adb.refresh())
 
     def test_background_check_asks_for_approval_only_once(self):
         self.build({"connected": False, "authorized": False})

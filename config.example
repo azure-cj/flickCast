@@ -13,8 +13,8 @@ phone_ip = 192.168.1.20
 port = 8765
 
 [laptop]
-# Which monitor is the TV: auto, a number from "listener.py displays", or part
-# of its name such as LG.
+# Which monitor is the TV: auto, part of its name such as LG, or a number from
+# "listener.py displays". Numbers change when a display is added or removed.
 tv_display = auto
 # Shortest time between two changes, on top of the phone's own cooldown.
 cooldown_seconds = 2

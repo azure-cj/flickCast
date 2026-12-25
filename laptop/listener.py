@@ -144,14 +144,18 @@ class Caster:
             self.player.start(self.adb.serial, tv, self.start_timeout)
         except (displays.DisplayError, AdbError, PlayerError) as err:
             raise ToggleError(502, str(err)) from err
-        self._session += 1
-        threading.Thread(target=self._stop_if_tv_goes, args=(tv, self._session), daemon=True).start()
+        self.watch_tv()
         done = time.monotonic()
         log.info("Mirror on %s after %.1f s (adb %.1f s, scrcpy %.1f s)",
                  tv.name, done - began, connected - began, done - connected)
         return f"Now showing on {tv.name}."
 
-    def _stop_if_tv_goes(self, tv, session):
+    def watch_tv(self):
+        """Keep an eye on the TV for as long as the open mirror lasts."""
+        self._session += 1
+        threading.Thread(target=self._stop_if_tv_goes, args=(self._session,), daemon=True).start()
+
+    def _stop_if_tv_goes(self, session):
         """Windows moves windows of a missing TV to the laptop's screen. Close it instead."""
         missed = 0
         while missed < 2:  # one bad reading can be the layout changing
@@ -159,18 +163,33 @@ class Caster:
             if self._session != session or self.state == "stopped":
                 return
             try:
-                here = displays.pick_tv(self.find_displays(), self.tv_display)
-                missed = 0 if (here.x, here.y) == (tv.x, tv.y) else missed + 1
+                shown = self.find_displays()
             except displays.DisplayError:
-                missed += 1
+                continue  # a locked laptop says nothing about the TV
+            missed = missed + 1 if self._left_the_tv(shown) else 0
         with self._lock:
             if self._session != session:
                 return
-            log.warning("The TV was turned off or moved, closing the mirror")
+            log.warning("The TV was turned off, closing the mirror")
             try:
                 self.player.stop()
             except PlayerError as err:
                 log.error("%s", err)
+
+    def _left_the_tv(self, shown):
+        try:
+            tv = displays.pick_tv(shown, self.tv_display)
+        except displays.DisplayError:
+            return True
+        rect = self.player.window_rect()
+        if rect is None:
+            return False
+        # The TV itself may move: closing the lid makes it the only display. And a
+        # minimised window is on no display at all. Neither is a reason to stop.
+        x, y = (rect[0] + rect[2]) // 2, (rect[1] + rect[3]) // 2
+        return any(
+            d.x <= x < d.x + d.width and d.y <= y < d.y + d.height for d in shown if d is not tv
+        )
 
     def _stop(self):
         # Only a definite "screen off" blocks a stop. If adb can't answer, stopping
@@ -305,11 +324,11 @@ class Server(ThreadingHTTPServer):
 # --- commands ---------------------------------------------------------------
 
 
-def lan_ip():
-    """This laptop's address on the local network. Sends nothing."""
+def lan_ip(towards="192.0.2.1"):
+    """This laptop's address on the network that leads there. Sends nothing."""
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
         try:
-            probe.connect(("192.0.2.1", 9))
+            probe.connect((towards, 9))
             return probe.getsockname()[0]
         except OSError:
             return ""
@@ -328,8 +347,8 @@ def cmd_init(args):
 
 
 def cmd_pair(args):
-    load(args.config)
-    adb = Adb([find_program("adb", "")], "0.0.0.0")
+    parser = load(args.config)
+    adb = Adb([find_program("adb", parser.get("laptop", "adb_path", fallback="").strip())], "0.0.0.0")
     adb.start_server()
     devices = adb.usb_devices()
     if any(state == "unauthorized" for _, state in devices):
@@ -345,6 +364,9 @@ def cmd_pair(args):
         raise AdbError("The phone is not on Wi-Fi. Connect it to the same network and run this again.")
     set_config_value(args.config, "phone_ip", match.group(1))
     set_config_value(args.config, "phone_serial", ready[0])
+    laptop_ip = lan_ip(match.group(1))
+    if laptop_ip:
+        set_config_value(args.config, "laptop_ip", laptop_ip)
     print(f"Phone IP is {match.group(1)}, saved to {args.config}.")
     adb = build_adb(load(args.config))
     adb.enable_wireless(ready[0])
@@ -436,6 +458,10 @@ def cmd_serve(args):
     except (ConfigError, ValueError) as err:
         log.error("%s", err)
         return 1
+
+    if server.caster.player.is_running():
+        log.info("The mirror is still open from before")
+        server.caster.watch_tv()
 
     def warm_up():
         try:

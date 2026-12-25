@@ -38,6 +38,10 @@ elif name == "termux-sensor":
             i += 1
         if shown:
             print(json.dumps({gyro: {"values": shown[1:4]}, accel: {"values": shown[4:7]}}, indent=2), flush=True)
-        if i == len(samples) and now > 60:
+        if samples and i == len(samples):
+            samples, i = [], 0
+            with open(path + ".calls", "a") as f:
+                f.write(json.dumps(["recording over"]) + "\n")
+        if now > 60:
             break
         time.sleep(0.02)

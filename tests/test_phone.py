@@ -69,8 +69,23 @@ class PhoneCase(unittest.TestCase):
         self.state_file.write_text(json.dumps({**state, **changes}))
 
     def calls(self, name):
-        text = Path(str(self.state_file) + ".calls").read_text()
+        path = Path(str(self.state_file) + ".calls")
+        text = path.read_text() if path.exists() else ""
         return [c for c in map(json.loads, text.splitlines()) if c[0] == name]
+
+    def play(self, laptop, **changes):
+        """Run the watcher until the whole recording has been played, however slowly
+        the stand-ins start, and a little longer."""
+        before = len(self.calls("recording over"))
+        over = []
+
+        def until():
+            if not over and len(self.calls("recording over")) > before:
+                over.append(time.monotonic())
+            return over and time.monotonic() - over[0] > 1
+
+        self.watch(laptop, 40, until=until, **changes)
+        self.assertTrue(over, "the recording never finished")
 
     def watch(self, laptop, seconds, cooldown=0.5, until=lambda: False, **changes):
         """Run the watcher for some seconds, or until something has happened."""
@@ -104,12 +119,12 @@ class PhoneCase(unittest.TestCase):
 class WatchCase(PhoneCase):
     def test_a_flick_asks_the_laptop_once(self):
         laptop = FakeLaptop()
-        self.watch(laptop, 4.5, samples=one_flick())
+        self.play(laptop, samples=one_flick())
         self.assertEqual(laptop.calls, ["/toggle"])
         self.assertEqual([c[-1] for c in self.calls("termux-vibrate")], ["80"])
 
     def test_a_failure_is_shown_on_the_phone(self):
-        self.watch(FakeLaptop((False, "The TV is not connected.")), 4.5, samples=one_flick())
+        self.play(FakeLaptop((False, "The TV is not connected.")), samples=one_flick())
         self.assertEqual(self.calls("termux-toast")[0][-1], "The TV is not connected.")
 
     def test_nothing_happens_with_the_screen_off(self):
@@ -125,14 +140,14 @@ class WatchCase(PhoneCase):
 
     def test_works_when_the_screen_state_is_unknown(self):
         laptop = FakeLaptop()
-        self.watch(laptop, 4.5, samples=one_flick(), screen="")
+        self.play(laptop, samples=one_flick(), screen="")
         self.assertEqual(laptop.calls, ["/toggle"])
 
     def test_cooldown_and_a_busy_laptop_swallow_extra_flicks(self):
-        samples = one_flick(1) + one_flick(2, 2.7) + one_flick(3, 5.4)
-        for laptop, cooldown in ((FakeLaptop(), 4.0), (FakeLaptop(takes=4.0), 0.0)):
+        samples = one_flick(1) + one_flick(2, 2.7) + one_flick(3, 6.5)
+        for laptop, cooldown in ((FakeLaptop(), 3.6), (FakeLaptop(takes=3.6), 0.0)):
             with self.subTest(cooldown=cooldown):
-                self.watch(laptop, 9.5, cooldown=cooldown, samples=samples)
+                self.play(laptop, cooldown=cooldown, samples=samples)
                 self.assertEqual(laptop.calls, ["/toggle"] * 2)
 
     def test_keep_alive_leaves_the_stream_running(self):
@@ -140,7 +155,7 @@ class WatchCase(PhoneCase):
         flick.Watcher.KEEP_ALIVE = 1.0
         self.addCleanup(setattr, flick.Watcher, "KEEP_ALIVE", real)
         laptop = FakeLaptop()
-        self.watch(laptop, 5, samples=one_flick())
+        self.play(laptop, samples=one_flick())
         calls = [c[1] for c in self.calls("termux-sensor")]
         self.assertGreaterEqual(calls.count("-l"), 1)
         self.assertEqual(calls.count("-s"), 1)
@@ -150,9 +165,12 @@ class WatchCase(PhoneCase):
         real = flick.Watcher.STALLED
         flick.Watcher.STALLED = 0.8
         self.addCleanup(setattr, flick.Watcher, "STALLED", real)
-        self.watch(FakeLaptop(), 5, silent=True)
-        starts = [c for c in self.calls("termux-sensor") if "-s" in c]
-        self.assertGreaterEqual(len(starts), 2)
+
+        def restarted():
+            return len([c for c in self.calls("termux-sensor") if "-s" in c]) >= 2
+
+        self.watch(FakeLaptop(), 30, until=restarted, silent=True)
+        self.assertTrue(restarted())
 
 
 class EndToEndCase(PhoneCase, test_laptop.ListenerCase):
@@ -203,6 +221,27 @@ class PartsCase(PhoneCase):
             self.set_termux(wifi=wifi)
             self.assertFalse(flick.HomeWifi("Home", "127.0.0.1").is_home())
 
+    def test_a_failed_wifi_check_is_not_leaving_home(self):
+        problems = []
+        home = flick.HomeWifi("Home", "127.0.0.1", on_problem=problems.append)
+        self.assertTrue(home.is_home())
+        self.set_termux(wifi={"ssid": "<unknown ssid>", "supplicant_state": "COMPLETED"})
+        home.next_check = 0
+        self.assertTrue(home.is_home())
+        self.assertEqual(problems, [])
+
+    def test_a_wifi_check_that_never_worked_is_shown_once_and_retried_soon(self):
+        problems = []
+        self.set_termux(wifi={"ssid": "<unknown ssid>", "supplicant_state": "COMPLETED"})
+        home = flick.HomeWifi("Home", "127.0.0.1", on_problem=problems.append)
+        for _ in range(3):
+            self.assertFalse(home.is_home())
+            self.assertLess(home.next_check - time.monotonic(), 20)
+            home.next_check = 0
+        self.assertEqual(len(problems), 1)
+        self.set_termux()
+        self.assertTrue(home.is_home())
+
     def test_laptop_problems_explain(self):
         gone = flick.Laptop("127.0.0.1", 1, "t" * 20, "127.0.0.1").ask("POST", "/toggle")
         self.assertFalse(gone[0])
@@ -226,6 +265,41 @@ class PartsCase(PhoneCase):
         phone = flick.load(config)["phone"]
         self.assertEqual((phone["home_ssid"], phone["gyro_sensor"], phone["accel_sensor"]),
                          ("Home", "lsm6dso_gyro", "lsm6dso_acc"))
+
+        # Pairing again brings new addresses and a new token, but keeps the tuning.
+        settings.set_config_value(config, "peak_rotation", "9.5")
+        shared.write_text(text.replace("x" * 20, "y" * 20).replace("192.168.1.20", "192.168.1.77"), "utf8")
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(flick.cmd_setup(args), 0)
+        self.assertFalse(shared.exists())
+        self.assertNotIn("y" * 20, out.getvalue())
+        after = flick.load(config)
+        self.assertEqual((after["shared"]["token"], after["shared"]["phone_ip"]), ("y" * 20, "192.168.1.77"))
+        self.assertEqual((after["phone"]["home_ssid"], after["flick"]["peak_rotation"]), ("Home", "9.5"))
+
+    def test_setup_without_the_config_explains(self):
+        self.addCleanup(setattr, flick, "INCOMING_CONFIG", flick.INCOMING_CONFIG)
+        flick.INCOMING_CONFIG = self.dir / "missing.ini"
+        with self.assertRaises(flick.PhoneError) as ctx:
+            flick.cmd_setup(type("Args", (), {"config": str(self.dir / "config.ini")}))
+        self.assertIn("termux-setup-storage", str(ctx.exception))
+        self.assertFalse((self.dir / "config.ini").exists())
+
+    def test_check_skips_sensors_that_are_in_use(self):
+        config = self.dir / "config.ini"
+        config.write_text(settings.EXAMPLE_CONFIG.read_text("utf8").replace("CHANGE_ME", "x" * 20)
+                          .replace("laptop_ip = 192.168.1.10", "laptop_ip = 127.0.0.1")
+                          .replace("home_ssid =", "home_ssid = Home"), "utf8")
+
+        def in_use():
+            raise flick.AlreadyRunning("busy")
+
+        self.addCleanup(setattr, flick, "only_one", flick.only_one)
+        flick.only_one = in_use
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            flick.cmd_check(type("Args", (), {"config": str(config)}))
+        self.assertIn("Sensors  SKIP", out.getvalue())
+        self.assertIn("Wi-Fi    OK    Home", out.getvalue())
 
     def test_log_then_suggest(self):
         config = self.dir / "config.ini"
@@ -252,7 +326,7 @@ class TuningCase(unittest.TestCase):
 
     def test_suggestion_separates_flicks_from_handling(self):
         flicks, other = self.recordings()
-        result = tuning.score(flicks, other, tuning.suggest(flicks, other))
+        result = tuning.score(flicks, other, tuning.suggest(flicks, other)[0])
         self.assertGreaterEqual(result.caught, 9)
         self.assertEqual(result.false_alarms, 0)
 
@@ -260,20 +334,28 @@ class TuningCase(unittest.TestCase):
         def sideways(rng, every):  # the phone's x motion shows up on z
             return [Sample(s.t, (s.gyro[1], s.gyro[2], -s.gyro[0]), s.accel) for s in motion.flick(rng, every)]
 
-        self.assertEqual(tuning.suggest(self.recordings(sideways)[0], []).axis, "z")
+        self.assertEqual(tuning.suggest(self.recordings(sideways)[0], [])[0].axis, "z")
+
+    def test_missed_cues_do_not_loosen_the_result(self):
+        flicks, other = self.recordings()
+        good, none = tuning.suggest(flicks, other)
+        shifts = [motion.simulate(random.Random(i), 60, [(1.0, 0.3, (-4.5, 1, 1))], 2.6, RATE) for i in (1, 2)]
+        better, weak = tuning.suggest(flicks[:8] + shifts, other)
+        self.assertEqual((none, weak), (0, 2))
+        self.assertGreater(better.peak_rotation, 0.85 * good.peak_rotation)
 
     def test_weak_flicks_lower_the_bar(self):
         def weak(rng, every):
             return [Sample(s.t, tuple(g * 0.45 for g in s.gyro), s.accel) for s in motion.flick(rng, every)]
 
         flicks, _ = self.recordings(weak)
-        better = tuning.suggest(flicks, [])
+        better, _ = tuning.suggest(flicks, [])
         self.assertLess(better.peak_rotation, Thresholds().peak_rotation)
         self.assertGreater(tuning.score(flicks, [], better).caught, tuning.score(flicks, [], Thresholds()).caught)
 
     def test_saved_settings_read_back_the_same(self):
         flicks, other = self.recordings()
-        better = tuning.suggest(flicks, other)
+        better, _ = tuning.suggest(flicks, other)
         self.assertEqual(Thresholds.from_section(tuning.as_settings(better)), better)
 
 

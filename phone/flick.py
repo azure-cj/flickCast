@@ -53,6 +53,10 @@ class PhoneError(Exception):
     """Something on the phone needs fixing. The message says what."""
 
 
+class AlreadyRunning(PhoneError):
+    pass
+
+
 # --- Termux -----------------------------------------------------------------
 
 
@@ -247,33 +251,42 @@ class HomeWifi:
     """
 
     RECHECK = 600
+    RETRY = 15
 
-    def __init__(self, names, laptop_ip):
+    def __init__(self, names, laptop_ip, on_problem=lambda message: None):
         self.names = {n.strip() for n in names.split(",") if n.strip()}
         if not self.names:
             raise ConfigError("home_ssid in config.ini is empty. Run: python flick.py setup")
         self.laptop_ip = laptop_ip
+        self.on_problem = on_problem
         self.address = None
-        self.checked = 0.0
+        self.next_check = 0.0
         self.home = False
+        self.complained = False
 
     def is_home(self):
         address = local_ip(self.laptop_ip)
-        now = time.monotonic()
-        if address != self.address or now - self.checked > self.RECHECK:
-            was_home, first = self.home, self.address is None
-            self.home = self._look() if address else False
-            self.address, self.checked = address, now
-            if first or self.home != was_home:
-                log.info("On home Wi-Fi, watching for flicks" if self.home else "Not on home Wi-Fi, waiting")
-        return self.home
-
-    def _look(self):
+        if address == self.address and time.monotonic() < self.next_check:
+            return self.home
+        was_home, first = self.home, self.address is None
+        wait = self.RECHECK
         try:
-            return wifi_name() in self.names
+            self.home = bool(address) and wifi_name() in self.names
+            self.complained = False
         except PhoneError as err:
+            # No answer is not the same as another network. With the same address
+            # as before, it is still the same place.
+            self.home = self.home and address == self.address
             log.warning("%s", err)
-            return False
+            if not self.home:
+                wait = self.RETRY
+                if not self.complained:
+                    self.on_problem(str(err))
+                self.complained = True
+        self.address, self.next_check = address, time.monotonic() + wait
+        if first or self.home != was_home:
+            log.info("On home Wi-Fi, watching for flicks" if self.home else "Not on home Wi-Fi, waiting")
+        return self.home
 
 
 class Laptop:
@@ -295,19 +308,21 @@ class Laptop:
             conn.close()
 
     def _explain(self, err):
+        if isinstance(err, ConnectionRefusedError):
+            reason = f"The laptop is on, but the flickCast listener is not running on {self.ip}:{self.port}."
+        elif isinstance(err, OSError):
+            reason = f"No answer from the laptop at {self.ip}. Is it awake, and is laptop_ip still right?"
+        else:
+            reason = f"The laptop at {self.ip} sent an answer that makes no sense: {err!r}"
         address = local_ip(self.ip)
         if address and address != self.phone_ip:
-            # The laptop's firewall rule also names the old address, so the laptop
-            # may never see the request and can't explain this itself.
-            return (
-                f"This phone's IP is now {address}, but config.ini says {self.phone_ip}. "
-                "Update phone_ip on the laptop, or reserve the address in your router."
+            # The laptop's firewall rule names the old address, so the laptop may
+            # never see the request and can't explain this itself.
+            reason = (
+                f"This phone's IP is now {address}, not {self.phone_ip}. Update phone_ip in config.ini "
+                f"on both devices, then restart flickCast on both. ({reason})"
             )
-        if isinstance(err, ConnectionRefusedError):
-            return f"The laptop is on, but the flickCast listener is not running on {self.ip}:{self.port}."
-        if isinstance(err, OSError):
-            return f"No answer from the laptop at {self.ip}. Is it awake, and is laptop_ip still right?"
-        return f"The laptop at {self.ip} sent an answer that makes no sense: {err!r}"
+        return reason
 
 
 def tell_user(ok, message):
@@ -341,9 +356,13 @@ class Watcher:
     def run(self):
         try:
             while True:
-                if screen_on() is False or not self.wifi.is_home():
+                if screen_on() is False:
                     self.stream.stop()
-                    time.sleep(self.SCREEN_CHECK if self.wifi.home else self.AWAY_CHECK)
+                    time.sleep(self.SCREEN_CHECK)
+                    continue
+                if not self.wifi.is_home():
+                    self.stream.stop()
+                    time.sleep(self.AWAY_CHECK)
                     continue
                 if self.stream.proc is None:
                     self.detector.reset()
@@ -419,7 +438,7 @@ def only_one():
             try:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except OSError:
-                raise PhoneError(
+                raise AlreadyRunning(
                     "flickCast is already running on this phone. Stop it first: pkill -f flick.py"
                 ) from None
         yield
@@ -453,14 +472,21 @@ def build_thresholds(parser):
 
 def cmd_setup(args):
     path = Path(args.config)
-    if not path.exists():
-        if not INCOMING_CONFIG.exists():
-            raise PhoneError(
-                f"No config.ini yet, and {INCOMING_CONFIG} is not there. Run "
-                "'python laptop\\listener.py pair' on the laptop, and 'termux-setup-storage' here."
-            )
-        shutil.copyfile(INCOMING_CONFIG, path)
-        print(f"Took in {INCOMING_CONFIG}.")
+    try:
+        if not path.exists():
+            shutil.copyfile(INCOMING_CONFIG, path)
+            print(f"Took in {INCOMING_CONFIG}.")
+        elif INCOMING_CONFIG.exists():
+            # Paired again. Keep this phone's own Wi-Fi, sensor and flick settings.
+            incoming = load(INCOMING_CONFIG)
+            for key in ("token", "laptop_ip", "phone_ip", "port"):
+                set_config_value(path, key, incoming.get("shared", key))
+            print(f"Took the token and addresses from {INCOMING_CONFIG}.")
+    except OSError:
+        raise PhoneError(
+            f"{INCOMING_CONFIG} can't be read. Run 'termux-setup-storage' here and tap Allow, and "
+            "'python laptop\\listener.py pair' on the laptop."
+        ) from None
     # Other apps can read the Download folder, and the file holds the token.
     with contextlib.suppress(OSError):
         INCOMING_CONFIG.unlink(missing_ok=True)
@@ -491,6 +517,8 @@ def cmd_check(args):
     def report(name, test):
         try:
             print(f"{name:8} OK    {test()}")
+        except AlreadyRunning:
+            print(f"{name:8} SKIP  flickCast is running and using them. See logs/flick.log")
         except (PhoneError, ConfigError) as err:
             failed.append(name)
             print(f"{name:8} FAIL  {err}")
@@ -558,11 +586,14 @@ def cmd_run(args):
         with only_one():
             parser = load(args.config)
             laptop = build_laptop(parser)
+            feedback = parser.get("phone", "feedback", fallback="yes").strip().lower() != "no"
+            wifi = HomeWifi(
+                parser.get("phone", "home_ssid", fallback=""), laptop.ip,
+                on_problem=lambda message: feedback and tell_user(False, message),
+            )
             watcher = Watcher(
-                build_stream(parser), Detector(build_thresholds(parser)),
-                HomeWifi(parser.get("phone", "home_ssid", fallback=""), laptop.ip), laptop,
-                cooldown=number(parser, "phone", "cooldown_seconds", 4),
-                feedback=parser.get("phone", "feedback", fallback="yes").strip().lower() != "no",
+                build_stream(parser), Detector(build_thresholds(parser)), wifi, laptop,
+                cooldown=number(parser, "phone", "cooldown_seconds", 4), feedback=feedback,
             )
             subprocess.run(command("termux-wake-lock"), check=False)
             if screen_on() is None:
@@ -642,10 +673,12 @@ def cmd_suggest(args):
     if not flicks:
         raise PhoneError("No recorded flicks. Run: python flick.py log flick")
     current = build_thresholds(parser)
+    better, weak = tuning.suggest(flicks, other)
     print(f"{len(flicks)} recorded flicks, {sum(tuning.seconds(o) for o in other):.0f} s of other handling.\n")
     print(f"Settings now:       {tuning.score(flicks, other, current)}")
-    better = tuning.suggest(flicks, other)
     print(f"Suggested settings: {tuning.score(flicks, other, better)}\n")
+    if weak:
+        print(f"{weak} of the flicks were much weaker than the rest or missing, and were left out.\n")
     for name, value in tuning.as_settings(better).items():
         print(f"{name} = {value}")
     if not other:
@@ -653,7 +686,8 @@ def cmd_suggest(args):
     if args.save:
         for name, value in tuning.as_settings(better).items():
             set_config_value(args.config, name, value)
-        print(f"\nSaved to {args.config}. Restart flick.py to use them.")
+        print(f"\nSaved to {args.config}. Start flickCast again to use them: "
+              "nohup sh ~/.termux/boot/flickcast.sh >/dev/null 2>&1 &")
     else:
         print("\nAdd --save to put these in config.ini.")
 

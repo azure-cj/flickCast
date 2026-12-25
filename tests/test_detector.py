@@ -16,8 +16,8 @@ def flicks(samples, thresholds=Thresholds()):
 
 
 class FlickCase(unittest.TestCase):
-    def rate(self, every):
-        counts = [flicks(motion.flick(random.Random(seed), every)) for seed in range(RUNS)]
+    def rate(self, every, make=motion.flick, thresholds=Thresholds()):
+        counts = [flicks(make(random.Random(seed), every), thresholds) for seed in range(RUNS)]
         self.assertLessEqual(max(counts), 1, "one flick must never count twice")
         return sum(counts) / RUNS
 
@@ -26,6 +26,11 @@ class FlickCase(unittest.TestCase):
 
     def test_termux_sensor_rate(self):
         self.assertGreaterEqual(self.rate(0.067), 0.9)
+
+    def test_flick_held_steady_at_the_end(self):
+        # A low speed limit, so that only the check for lying still can reject them.
+        gentle = Thresholds(peak_rotation=5)
+        self.assertGreaterEqual(self.rate(0.067, motion.flick_held_steady, gentle), 0.95)
 
     def test_two_flicks_a_few_seconds_apart_both_count(self):
         rng = random.Random(3)

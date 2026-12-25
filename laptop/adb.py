@@ -60,7 +60,10 @@ class Adb:
             "-s", self.serial, "shell", "dumpsys power | grep mWakefulness=", timeout=timeout
         )
         match = re.search(r"mWakefulness=(\w+)", output)
-        return match.group(1) if code == 0 and match else None
+        if code != 0 or not match:
+            return None
+        self.waiting_for_approval = False
+        return match.group(1)
 
     def usb_devices(self):
         """[(serial, state)] for phones on a cable, not wireless ones."""
@@ -93,9 +96,12 @@ class Adb:
         if not self.phone_serial:
             return False
         names = (self.phone_serial, f"adb-{self.phone_serial}-")
-        links = [s for s, state in self._devices() if state == "device"
-                 and (s == names[0] or s.startswith(names[1]))]
+        found = [(s, state) for s, state in self._devices()
+                 if s == names[0] or s.startswith(names[1])]
+        links = [s for s, state in found if state == "device"]
         if not links:
+            if any(state == "unauthorized" for _, state in found):
+                raise AdbError(self.explain("unauthorized"))
             return False
         log.info("Turning wireless adb back on through %s", links[0])
         self.enable_wireless(links[0])

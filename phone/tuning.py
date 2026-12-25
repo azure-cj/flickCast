@@ -87,13 +87,20 @@ def find_axis(flicks):
 
 
 def suggest(flicks, other):
-    """Loose enough for the recorded flicks, as strict as the handling requires."""
+    """Loose enough for the recorded flicks, as strict as the handling requires.
+
+    Returns the thresholds, and how many flicks were too weak to count.
+    """
     base = Thresholds(axis=find_axis(flicks))
     found = sorted((b for f in flicks if (b := strongest(f, base))), key=lambda b: b.peak)
     if not found:
-        return base
+        return base, len(flicks)
+    # A missed cue or a shifted grip is not a flick, and would loosen everything.
+    typical = statistics.median(b.peak for b in found)
+    found = [b for b in found if b.peak >= typical / 2]
+    weak = len(flicks) - len(found)
     if len(found) >= 8:
-        found = found[1:]  # one half-hearted flick shouldn't loosen everything
+        found = found[1:]  # and neither should the weakest real one
 
     weakest = found[0].peak
     result = replace(
@@ -120,7 +127,7 @@ def suggest(flicks, other):
         if new_score.caught < best_score.caught:
             break
         best, best_score = stricter, new_score
-    return best
+    return best, weak
 
 
 def tidy(t):

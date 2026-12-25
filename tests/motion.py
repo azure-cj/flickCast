@@ -17,10 +17,10 @@ def cross(a, b):
     return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
 
 
-def simulate(rng, tilt, pulses, total, every=0.02, tremor=0.12, shocks=(), sway=None, still_after=None):
+def simulate(rng, tilt, pulses, total, every=0.02, tremor=0.12, shocks=(), sway=None, still_after=None, fall=(0, 0)):
     """tilt: degrees, 0 is flat on its back and 90 is upright.
     pulses: (start, duration, (x, y, z) peak rad/s), each a smooth half sine.
-    shocks: (time, m/s^2) knocks. sway: (hertz, rad/s, m/s^2) for walking.
+    shocks: (time, m/s^2) knocks. fall: (start, end) of flying freely. sway: (hertz, rad/s, m/s^2) for walking.
     """
     down = (0.0, GRAVITY * math.sin(math.radians(tilt)), GRAVITY * math.cos(math.radians(tilt)))
     samples, last, t = [], (0.0, 0.0, 0.0), 0.0
@@ -55,10 +55,11 @@ def simulate(rng, tilt, pulses, total, every=0.02, tremor=0.12, shocks=(), sway=
                 push[2] += size
         if t >= due:
             shake = 0.005 if still_after is not None and t > still_after else tremor
+            weight = 0.0 if fall[0] <= t < fall[1] else 1.0
             samples.append(Sample(
                 t,
                 tuple(g + rng.gauss(0, shake) for g in gyro),
-                tuple(d + s + c + p + rng.gauss(0, 0.05 + shake) for d, s, c, p in zip(down, swing, pull, push)),
+                tuple(weight * (d + s + c) + p + rng.gauss(0, 0.05 + shake) for d, s, c, p in zip(down, swing, pull, push)),
             ))
             due += every * rng.uniform(0.7, 1.3)
         t += STEP
@@ -80,6 +81,14 @@ def flick(rng, every=0.02):
         (1.2 + duration + rng.uniform(0.02, 0.1), rng.uniform(0.2, 0.35), (peak * rng.uniform(0.2, 0.5), 0, 0)),
     ]
     return simulate(rng, rng.uniform(35, 80), pulses, 2.6, every)
+
+
+def flick_held_steady(rng, every=0.02):
+    """Ends pointing flat at the TV and stays there, with no swing back."""
+    tilt = rng.uniform(45, 75)
+    duration = rng.uniform(0.11, 0.18)
+    pulses = [(1.2, duration, (-bell(tilt + rng.uniform(-8, 8), duration), rng.uniform(-2, 2), 0))]
+    return simulate(rng, tilt, pulses, 2.4, every, tremor=0.05)
 
 
 def pocket(rng, every=0.02):
@@ -140,4 +149,15 @@ def toss(rng, every=0.02):
     return simulate(rng, 50, pulses, 2.6, every, shocks=[(1.6, 30)], still_after=1.9)
 
 
-HANDLING = [pocket, put_down, pick_up, turn_sideways, to_the_ear, show_someone, shake, walk, jog, toss]
+def toss_onto_sofa(rng, every=0.02):
+    tilt = rng.uniform(40, 65)
+    duration = rng.uniform(0.15, 0.3)
+    away = 1.0 + duration
+    landing = away + rng.uniform(0.2, 0.5)
+    pulses = [(1.0, duration, (-bell(tilt * rng.uniform(0.7, 1), duration), rng.uniform(-1, 1), 0))]
+    return simulate(rng, tilt, pulses, 2.6, every, shocks=[(landing, 25)], fall=(away, landing),
+                    still_after=landing + 0.15)
+
+
+HANDLING = [pocket, put_down, pick_up, turn_sideways, to_the_ear, show_someone, shake, walk, jog, toss,
+            toss_onto_sofa]
