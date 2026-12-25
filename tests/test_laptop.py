@@ -1,0 +1,309 @@
+"""Runs the real listener over HTTP against a stand-in phone and scrcpy."""
+
+import http.client
+import json
+import os
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "laptop"))
+
+import displays  # noqa: E402
+import listener  # noqa: E402
+from adb import Adb  # noqa: E402
+from player import Player  # noqa: E402
+
+PY = sys.executable
+TOKEN = "test-token-0123456789"
+SCREEN = displays.Display(0, "Laptop screen", "built-in", True, True, False, 0, 0, 1366, 768)
+TV = displays.Display(1, "LG TV", "HDMI", False, False, False, 1366, 0, 1920, 1080)
+TITLE = f"flickCast test {os.getpid()}"  # so parallel runs ignore each other
+UP = {"usb": "", "tls": False, "connected": True, "listening": True, "authorized": True,
+      "wake": "Awake"}
+
+
+class FakeAdb(Adb):
+    """The real class, with the one direct network call answered from the phone file."""
+
+    def port_open(self, timeout=1.0):
+        return json.loads(Path(os.environ["FAKE_PHONE"]).read_text())["listening"]
+
+
+class ListenerCase(unittest.TestCase):
+    """Shared setup; the cases are split so they can run side by side."""
+
+    def build(self, phone=None, fake="", cooldown=0.0, allowed=("127.0.0.1",), monitors=(SCREEN, TV),
+              start_timeout=10.0, serial="FAKEUSB123"):
+        tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        self.phone_file = self.dir / "phone.json"
+        self.args_file = self.dir / "args.json"
+        self.set_phone(**(phone or {}))
+        os.environ["FAKE_PHONE"] = str(self.phone_file)
+        os.environ["FAKE_SCRCPY_ARGS"] = str(self.args_file)
+        adb = FakeAdb([PY, str(HERE / "fakes" / "fake_adb.py")], "192.0.2.50", phone_serial=serial)
+        self.player = Player(
+            [PY, str(HERE / "fakes" / "fake_scrcpy.py")], [f"--fake={fake}"],
+            adb_path="C:/fake/adb.exe", log_path=self.dir / "scrcpy.log", title=TITLE,
+        )
+        self.caster = listener.Caster(adb, self.player, cooldown=cooldown, start_timeout=start_timeout,
+                                      find_displays=lambda: self.monitors)
+        self.monitors = list(monitors)
+        self.caster.tv_check_seconds = 0.2
+        self.server = listener.Server(("127.0.0.1", 0), self.caster, TOKEN, allowed)
+        self.port = self.server.server_port
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        self.addCleanup(lambda: self.player.is_running() and self.player.stop())
+
+    def set_phone(self, **changes):
+        self.phone_file.write_text(json.dumps({**UP, "serial": "192.0.2.50:5555", **changes}))
+
+    def call(self, path="/toggle", method="POST", token=TOKEN):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=40)
+        headers = {"Authorization": f"Bearer {token}"} if token else {}
+        conn.request(method, path, headers=headers)
+        reply = conn.getresponse()
+        body = json.loads(reply.read())
+        conn.close()
+        return reply.status, body
+
+
+class ToggleCase(ListenerCase):
+    def test_toggle_starts_then_stops(self):
+        self.build()
+        status, body = self.call()
+        self.assertEqual((status, body["state"]), (200, "playing"), body)
+        self.assertEqual(self.call("/status", "GET")[1]["state"], "playing")
+        status, body = self.call()
+        self.assertEqual((status, body["state"]), (200, "stopped"), body)
+        self.assertFalse(self.player.is_running())
+
+    def test_window_is_placed_at_the_tv_corner(self):
+        self.build()
+        self.assertEqual(self.call("/start")[0], 200)
+        seen = json.loads(self.args_file.read_text())
+        options = dict(a[2:].split("=", 1) for a in seen["args"] if "=" in a)
+        self.assertIn("--fullscreen", seen["args"])
+        self.assertEqual(options["serial"], "192.0.2.50:5555")
+        self.assertEqual((options["window-x"], options["window-y"]), ("1366", "0"))
+        self.assertEqual(seen["adb"], "C:/fake/adb.exe")
+
+    def test_start_and_stop_are_idempotent(self):
+        self.build()
+        self.assertEqual(self.call("/stop")[1]["message"], "Already stopped.")
+        self.call("/start")
+        self.assertEqual(self.call("/start")[1]["message"], "Already on the TV.")
+
+    def test_cooldown_blocks_a_quick_second_flick(self):
+        self.build(cooldown=1.5)
+        self.assertEqual(self.call()[0], 200)
+        status, body = self.call()
+        self.assertEqual((status, body["state"]), (429, "playing"))
+        time.sleep(1.6)
+        self.assertEqual(self.call()[1]["state"], "stopped")
+
+    def test_flick_during_start_is_refused(self):
+        self.build()
+        replies = []
+        threads = [threading.Thread(target=lambda: replies.append(self.call()[0])) for _ in range(4)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual(sorted(replies), [200, 409, 409, 409])
+        self.assertTrue(self.player.is_running())
+
+    def test_flick_during_the_background_check_still_works(self):
+        self.build({"connected": False})
+        real_connect = self.caster.adb.connect
+        checking = threading.Event()
+
+        def slow_connect(*args, **kwargs):
+            checking.set()
+            time.sleep(0.8)
+            return real_connect(*args, **kwargs)
+
+        self.caster.adb.connect = slow_connect
+        threading.Thread(target=self.caster.keep_connected, args=(60,), daemon=True).start()
+        self.assertTrue(checking.wait(5))
+        status, body = self.call()
+        self.assertEqual((status, body["state"]), (200, "playing"), body)
+
+    def test_new_listener_adopts_a_leftover_window(self):
+        self.build()
+        self.call("/start")
+        replacement = Player(self.player.command, log_path=self.dir / "other.log", title=TITLE)
+        self.assertTrue(replacement.is_running())
+        replacement.stop()
+        self.assertFalse(self.player.is_running())
+
+    def test_stubborn_window_is_ended(self):
+        self.build(fake="stubborn")
+        self.call("/start")
+        self.assertEqual(self.call("/stop")[1]["state"], "stopped")
+
+    def test_mirror_closes_when_the_tv_goes_away(self):
+        self.build()
+        self.assertEqual(self.call()[0], 200)
+        time.sleep(1)
+        self.assertTrue(self.player.is_running())
+        self.monitors = [SCREEN]
+        time.sleep(1.5)
+        self.assertFalse(self.player.is_running())
+        self.monitors = [SCREEN, TV]
+        self.assertEqual(self.call()[1]["state"], "playing")
+
+    def test_mirror_that_drops_can_be_started_again(self):
+        self.build(fake="drop")
+        self.assertEqual(self.call("/start")[0], 200)
+        time.sleep(1.5)
+        self.assertEqual(self.call("/status", "GET")[1]["state"], "stopped")
+        self.assertEqual(self.call()[1]["state"], "playing")
+
+
+class FailureCase(ListenerCase):
+    def test_scrcpy_error_text_reaches_the_phone(self):
+        self.build(fake="refuse")
+        status, body = self.call()
+        self.assertEqual((status, body["state"]), (502, "stopped"))
+        self.assertIn("Could not find any ADB device", body["message"])
+
+    def test_scrcpy_without_a_window_times_out(self):
+        self.build(fake="nowindow", start_timeout=1)
+        status, body = self.call()
+        self.assertEqual((status, body["state"]), (502, "stopped"))
+        self.assertIn("no window", body["message"])
+
+    def test_dropped_adb_reconnects(self):
+        self.build({"connected": False})
+        self.assertEqual(self.call()[1]["state"], "playing")
+
+    def test_restarted_phone_recovers_over_usb(self):
+        self.build({"connected": False, "listening": False, "usb": "device"})
+        self.assertEqual(self.call()[1]["state"], "playing")
+
+    def test_restarted_phone_recovers_over_wireless_debugging(self):
+        self.build({"connected": False, "listening": False, "tls": True})
+        self.assertEqual(self.call()[1]["state"], "playing")
+
+    def test_another_phone_on_usb_is_left_alone(self):
+        self.build({"connected": False, "listening": False, "usb": "device"}, serial="MYPHONE")
+        self.assertEqual(self.call()[0], 502)
+        self.assertFalse(json.loads(self.phone_file.read_text())["listening"])
+
+    def test_silent_adb_explains(self):
+        self.build({"connected": False, "listening": False})
+        self.assertIn("No answer from 192.0.2.50:5555", self.call()[1]["message"])
+        with self.assertRaises(listener.ToggleError) as ctx:
+            self.caster.handle("start", from_phone=True)
+        self.assertIn("Plug it into the laptop by USB", str(ctx.exception))
+
+    def test_unauthorized_phone_explains(self):
+        self.build({"connected": False, "authorized": False})
+        self.assertIn("tap Allow", self.call()[1]["message"])
+
+    def test_missing_tv_explains(self):
+        self.build(monitors=(SCREEN,))
+        self.assertIn("TV is not connected", self.call()[1]["message"])
+
+
+class GateCase(ListenerCase):
+    def test_screen_off_does_not_start_or_stop(self):
+        self.build({"wake": "Asleep"})
+        self.assertEqual(self.call()[0], 409)
+        self.assertFalse(self.player.is_running())
+        self.set_phone()
+        self.call()
+        self.set_phone(wake="Asleep")
+        self.assertEqual(self.call()[0], 409)
+        self.assertTrue(self.player.is_running())
+
+    def test_stop_works_when_the_phone_is_gone(self):
+        self.build()
+        self.call()
+        self.set_phone(connected=False, listening=False)
+        self.assertEqual(self.call()[1]["state"], "stopped")
+
+    def test_token_is_required(self):
+        self.build()
+        for bad in (None, "", "wrong", TOKEN + "x", TOKEN[:-1], "\u00e9"):
+            self.assertEqual(self.call(token=bad)[0], 401, bad)
+        self.assertFalse(self.player.is_running())
+
+    def test_other_addresses_are_refused(self):
+        self.build(allowed=("192.0.2.50",))
+        status, body = self.call(token="wrong")
+        self.assertEqual((status, body), (403, {"ok": False, "message": "Forbidden."}))
+        status, body = self.call()
+        self.assertEqual(status, 403)
+        self.assertIn("This phone is now 127.0.0.1", body["message"])
+        self.assertFalse(self.player.is_running())
+
+    def test_get_cannot_toggle(self):
+        self.build()
+        self.assertEqual(self.call("/toggle", "GET")[0], 404)
+        self.assertFalse(self.player.is_running())
+
+    def test_port_cannot_be_shared(self):
+        self.build()
+        with self.assertRaises(OSError):
+            listener.Server(("127.0.0.1", self.port), self.caster, TOKEN, ())
+
+
+class PickTvCase(unittest.TestCase):
+    def test_choices(self):
+        dp = displays.Display(2, "Desk", "DisplayPort", False, False, False, -1920, 0, 1920, 1080)
+        self.assertEqual(displays.pick_tv([SCREEN, TV, dp]), TV)
+        self.assertEqual(displays.pick_tv([SCREEN, TV, dp], "2"), dp)
+        self.assertEqual(displays.pick_tv([SCREEN, TV, dp], "lg"), TV)
+
+    def test_bad_choices_explain(self):
+        copy = displays.Display(1, "LG TV", "HDMI", False, True, True, 0, 0, 1366, 768)
+        second = displays.Display(2, "Other", "HDMI", False, False, False, 9, 0, 1, 1)
+        for shown, wanted, text in (
+            ([SCREEN], "auto", "not connected"),
+            ([SCREEN], "1", "only sees 1"),
+            ([SCREEN, TV], "0", "own screen"),
+            ([SCREEN, TV], "sony", "No display is called"),
+            ([SCREEN, copy], "auto", "choose Extend"),
+            ([SCREEN, TV, second], "auto", "More than one"),
+        ):
+            with self.subTest(wanted=wanted, text=text), self.assertRaises(displays.DisplayError) as ctx:
+                displays.pick_tv(shown, wanted)
+            self.assertIn(text, str(ctx.exception))
+
+
+class ConfigCase(unittest.TestCase):
+    def write(self, text):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        path = Path(tmp.name) / "config.ini"
+        path.write_text(text, "utf-8-sig")
+        return path
+
+    def test_example_is_refused_until_edited(self):
+        parser = listener.read_config(listener.EXAMPLE_CONFIG)
+        with self.assertRaises(listener.ConfigError):
+            listener.require_token(parser)
+
+    def test_edit_keeps_comments(self):
+        path = self.write("[shared]\n# note about token\ntoken = CHANGE_ME\nphone_ip =\nport = 1\n[laptop]\n")
+        listener.set_config_value(path, "token", r"a\1b%c")
+        listener.set_config_value(path, "phone_ip", "10.0.0.2")
+        self.assertEqual(
+            path.read_text("utf-8"),
+            "[shared]\n# note about token\ntoken = a\\1b%c\nphone_ip = 10.0.0.2\nport = 1\n[laptop]\n",
+        )
+        self.assertEqual(listener.read_config(path).get("shared", "token"), r"a\1b%c")
+
+
+if __name__ == "__main__":
+    unittest.main()

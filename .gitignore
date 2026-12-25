@@ -1,0 +1,5 @@
+# Holds your token and addresses.
+config.ini
+logs/
+recordings/
+__pycache__/

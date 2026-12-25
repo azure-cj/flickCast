@@ -1,0 +1,58 @@
+"""Stands in for adb. The phone's state lives in the JSON file named by FAKE_PHONE."""
+
+import json
+import os
+import sys
+import time
+
+path = os.environ["FAKE_PHONE"]
+with open(path) as f:
+    phone = json.load(f)
+args = sys.argv[1:]
+serial = None
+if args[0] == "-s":
+    serial, args = args[1], args[2:]
+
+
+def finish(text, code=0):
+    with open(path, "w") as f:
+        json.dump(phone, f)
+    print(text)
+    sys.exit(code)
+
+
+command = args[0]
+if command == "start-server":
+    finish("")
+if command == "devices":
+    rows = ["List of devices attached"]
+    if phone["usb"]:
+        rows.append(f"FAKEUSB123\t{phone['usb']}")
+    if phone["tls"]:
+        rows.append("adb-FAKEUSB123-aBcDeF._adb-tls-connect._tcp\tdevice")
+    if phone["connected"]:
+        rows.append(f"{phone['serial']}\tdevice")
+    finish("\n".join(rows))
+if command == "disconnect":
+    phone["connected"] = False
+    finish("disconnected")
+if command == "tcpip":
+    if "FAKEUSB123" not in str(serial):
+        finish(f"error: device '{serial}' not found", 1)
+    phone["listening"] = True
+    finish("restarting in TCP mode port: 5555")
+if command == "connect":
+    if not phone["listening"]:
+        time.sleep(30)
+    if not phone["authorized"]:
+        # The real adb also exits 0 here.
+        finish(f"failed to authenticate to {args[1]}")
+    phone["connected"] = True
+    finish(f"connected to {args[1]}")
+if serial and "FAKEUSB123" not in serial and not phone["connected"]:
+    finish(f"error: device '{serial}' not found", 1)
+if command == "get-state":
+    finish("device")
+if command == "shell":
+    finish(f"  mWakefulness={phone['wake']}")
+finish(f"fake adb: unknown command {args}", 1)

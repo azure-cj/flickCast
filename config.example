@@ -1,0 +1,36 @@
+# flickCast settings. The laptop and the phone use the same file.
+#
+# On the laptop, "python laptop\listener.py init" copies this to config.ini and
+# fills in a random token. Then copy config.ini to the phone.
+# Put comments on their own line, not after a value.
+
+[shared]
+# Secret both sides must know. 16 or more characters.
+token = CHANGE_ME
+# Reserve both addresses in your router so they never change.
+laptop_ip = 192.168.1.10
+phone_ip = 192.168.1.20
+port = 8765
+
+[laptop]
+# Which monitor is the TV: auto, a number from "listener.py displays", or part
+# of its name such as LG.
+tv_display = auto
+# Shortest time between two changes, on top of the phone's own cooldown.
+cooldown_seconds = 2
+# Ask the phone over adb whether its screen is on, and ignore the flick if not.
+require_screen_on = yes
+# How often to check the adb connection while idle. 0 turns this off.
+keepalive_seconds = 60
+# Give up if the mirror has not appeared by then.
+start_timeout_seconds = 12
+# Extra scrcpy options. "scrcpy --help" lists them all.
+# As set here, the laptop's mouse, keyboard and clipboard don't reach the phone.
+# Drop those three options if you want to control the phone from the laptop.
+scrcpy_args = --max-size=1920 --max-fps=60 --video-bit-rate=8M --background-color=000 --always-on-top --disable-screensaver --keep-active --keyboard=disabled --mouse=disabled --no-clipboard-autosync
+# "listener.py pair" fills this in. It is how the laptop knows your phone on USB.
+phone_serial =
+adb_port = 5555
+# Leave empty to find the winget install.
+scrcpy_path =
+adb_path =

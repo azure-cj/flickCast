@@ -1,0 +1,514 @@
+"""flickCast listener: turns a flick on the phone into a mirror on the TV.
+
+    python listener.py init       create config.ini with a random token
+    python listener.py pair       set up wireless adb, phone on a USB cable
+    python listener.py displays   show the monitors and which one is the TV
+    python listener.py check      test the TV and phone without starting anything
+    python listener.py serve      wait for flicks (what runs at login)
+"""
+
+import argparse
+import configparser
+import hmac
+import ipaddress
+import json
+import logging
+import logging.handlers
+import os
+import re
+import secrets
+import shlex
+import shutil
+import socket
+import socketserver
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import displays
+from adb import Adb, AdbError
+from player import Player, PlayerError
+
+ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_CONFIG = ROOT / "config.ini"
+EXAMPLE_CONFIG = ROOT / "config.example"
+LOG_DIR = ROOT / "logs"
+PLACEHOLDER_TOKEN = "CHANGE_ME"
+
+log = logging.getLogger("flickcast")
+
+
+class ConfigError(Exception):
+    pass
+
+
+class ToggleError(Exception):
+    """A request that was understood but not carried out."""
+
+    def __init__(self, status, message):
+        super().__init__(message)
+        self.status = status
+
+
+# --- config -----------------------------------------------------------------
+
+
+def read_config(path):
+    path = Path(path)
+    if not path.exists():
+        raise ConfigError(f"{path} does not exist. Run: python listener.py init")
+    parser = configparser.ConfigParser(interpolation=None)
+    try:
+        parser.read(path, encoding="utf-8-sig")
+    except configparser.Error as err:
+        raise ConfigError(f"{path} is not valid: {err}") from err
+    for section in ("shared", "laptop"):
+        if not parser.has_section(section):
+            raise ConfigError(f"{path} has no [{section}] section. Compare it with config.example.")
+    return parser
+
+
+def require_token(parser):
+    token = parser.get("shared", "token", fallback="").strip()
+    if token == PLACEHOLDER_TOKEN or len(token) < 16:
+        raise ConfigError("Set token in config.ini to a random value of 16 or more characters.")
+    return token
+
+
+def require_phone_ip(parser):
+    text = parser.get("shared", "phone_ip", fallback="").strip()
+    try:
+        return str(ipaddress.IPv4Address(text))
+    except ValueError:
+        raise ConfigError(f"phone_ip in config.ini is not an IP address: '{text}'") from None
+
+
+def set_config_value(path, key, value):
+    """Change one value and keep every comment in the file."""
+    text = Path(path).read_text("utf-8-sig")
+    text, count = re.subn(
+        rf"^{re.escape(key)}[ \t]*=.*$", lambda _: f"{key} = {value}", text, count=1, flags=re.MULTILINE
+    )
+    if not count:
+        raise ConfigError(f"{path} has no '{key} =' line to update.")
+    Path(path).write_text(text, "utf-8")
+
+
+def find_program(name, configured):
+    if configured:
+        path = Path(os.path.expandvars(configured))
+        if not path.is_file():
+            raise ConfigError(f"{name}_path in config.ini points at a missing file: {path}")
+        return str(path)
+    # winget's folder first: PATH may still be stale right after installing, and
+    # scrcpy must run with the adb it shipped with.
+    packages = Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "WinGet" / "Packages"
+    installed = sorted(
+        packages.glob(f"Genymobile.scrcpy_*/**/{name}.exe"), key=lambda p: p.stat().st_mtime
+    )
+    if installed:
+        return str(installed[-1])
+    on_path = shutil.which(name)
+    if on_path:
+        return on_path
+    raise ConfigError(f"{name} was not found. Install it with: winget install Genymobile.scrcpy")
+
+
+def build_adb(parser):
+    return Adb(
+        [find_program("adb", parser.get("laptop", "adb_path", fallback="").strip())],
+        require_phone_ip(parser),
+        parser.getint("laptop", "adb_port", fallback=5555),
+        parser.get("laptop", "phone_serial", fallback="").strip(),
+    )
+
+
+# --- toggling ---------------------------------------------------------------
+
+
+class Caster:
+    def __init__(self, adb, player, tv_display="auto", require_screen_on=True,
+                 cooldown=2.0, start_timeout=12.0, find_displays=displays.list_displays):
+        self.adb = adb
+        self.player = player
+        self.tv_display = tv_display
+        self.require_screen_on = require_screen_on
+        self.cooldown = cooldown
+        self.start_timeout = start_timeout
+        self.find_displays = find_displays
+        self._lock = threading.Lock()  # one flick at a time; a second one is refused
+        self._adb_lock = threading.Lock()  # a flick waits for the background check
+        self._last_change = float("-inf")
+        self.tv_check_seconds = 2.0
+        self._session = 0
+
+    @property
+    def state(self):
+        return "playing" if self.player.is_running() else "stopped"
+
+    def handle(self, action, from_phone=True):
+        """Do 'toggle', 'start' or 'stop' and return a message for the phone."""
+        if not self._lock.acquire(blocking=False):
+            raise ToggleError(409, "Still working on the last flick.")
+        try:
+            wait = self._last_change + self.cooldown - time.monotonic()
+            if wait > 0:
+                raise ToggleError(429, f"Too soon, wait {wait:.1f} s.")
+            running = self.player.is_running()
+            if action == "toggle":
+                action = "stop" if running else "start"
+            if action == "start":
+                if running:
+                    return "Already on the TV."
+                message = self._start(from_phone)
+            else:
+                if not running:
+                    return "Already stopped."
+                message = self._stop()
+            self._last_change = time.monotonic()
+            return message
+        finally:
+            self._lock.release()
+
+    def _start(self, from_phone):
+        began = time.monotonic()
+        try:
+            tv = displays.pick_tv(self.find_displays(), self.tv_display)
+            with self._adb_lock:
+                wakefulness = self.adb.ensure_connected(phone_is_here=from_phone)
+            if self.require_screen_on and wakefulness != "Awake":
+                raise ToggleError(409, "Ignored: the phone's screen is off.")
+            connected = time.monotonic()
+            self.player.start(self.adb.serial, tv, self.start_timeout)
+        except (displays.DisplayError, AdbError, PlayerError) as err:
+            raise ToggleError(502, str(err)) from err
+        self._session += 1
+        threading.Thread(target=self._stop_if_tv_goes, args=(tv, self._session), daemon=True).start()
+        done = time.monotonic()
+        log.info("Mirror on %s after %.1f s (adb %.1f s, scrcpy %.1f s)",
+                 tv.name, done - began, connected - began, done - connected)
+        return f"Now showing on {tv.name}."
+
+    def _stop_if_tv_goes(self, tv, session):
+        """Windows moves windows of a missing TV to the laptop's screen. Close it instead."""
+        missed = 0
+        while missed < 2:  # one bad reading can be the layout changing
+            time.sleep(self.tv_check_seconds)
+            if self._session != session or self.state == "stopped":
+                return
+            try:
+                here = displays.pick_tv(self.find_displays(), self.tv_display)
+                missed = 0 if (here.x, here.y) == (tv.x, tv.y) else missed + 1
+            except displays.DisplayError:
+                missed += 1
+        with self._lock:
+            if self._session != session:
+                return
+            log.warning("The TV was turned off or moved, closing the mirror")
+            try:
+                self.player.stop()
+            except PlayerError as err:
+                log.error("%s", err)
+
+    def _stop(self):
+        # Only a definite "screen off" blocks a stop. If adb can't answer, stopping
+        # is still the right thing to do.
+        if self.require_screen_on and self.adb.wakefulness(timeout=1) in ("Asleep", "Dozing"):
+            raise ToggleError(409, "Ignored: the phone's screen is off.")
+        try:
+            self.player.stop()
+        except PlayerError as err:
+            raise ToggleError(502, str(err)) from err
+        return "Stopped."
+
+    def keep_connected(self, interval):
+        """Reconnect in the background, so a flick doesn't have to wait for it."""
+        was_up = None
+        while True:
+            if not self._lock.locked() and not self.player.is_running():
+                try:
+                    with self._adb_lock:
+                        up = self.adb.refresh()
+                except OSError as err:
+                    log.warning("adb check failed: %s", err)
+                else:
+                    if up != was_up:
+                        log.info("Phone is %s", "connected" if up else "not reachable over adb")
+                    was_up = up
+            time.sleep(interval)
+
+
+# --- HTTP -------------------------------------------------------------------
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "flickCast"
+    sys_version = ""
+    timeout = 5  # drop clients that connect and send nothing
+
+    def do_POST(self):
+        if not self._allowed():
+            return
+        action = {"/toggle": "toggle", "/start": "start", "/stop": "stop"}.get(self.path)
+        if action is None:
+            self._reply(404, False, "Unknown address. Use /toggle, /start, /stop or /status.")
+            return
+        try:
+            from_phone = self.client_address[0] == self.server.caster.adb.phone_ip
+            message = self.server.caster.handle(action, from_phone)
+        except ToggleError as err:
+            log.warning("%s: %s", action, err)
+            self._reply(err.status, False, str(err))
+        except Exception:
+            log.exception("%s failed", action)
+            self._reply(500, False, "The laptop hit an unexpected error. See logs/listener.log.")
+        else:
+            log.info("%s: %s", action, message)
+            self._reply(200, True, message)
+
+    def do_GET(self):
+        if not self._allowed():
+            return
+        if self.path == "/status":
+            self._reply(200, True, "Listener is running.")
+        else:
+            self._reply(404, False, "Unknown address. Use /toggle, /start, /stop or /status.")
+
+    def _allowed(self):
+        sender = self.client_address[0]
+        given = self.headers.get("Authorization", "")
+        token_ok = hmac.compare_digest(
+            given.encode("utf-8", "replace"), f"Bearer {self.server.token}".encode()
+        )
+        if sender not in self.server.allowed_ips:
+            if token_ok:
+                # Right token, wrong address: almost certainly the phone after
+                # its IP changed, so say so instead of failing silently.
+                message = (
+                    f"This phone is now {sender}, but config.ini on the laptop says "
+                    f"{self.server.caster.adb.phone_ip}. Update phone_ip and restart the listener."
+                )
+                log.warning(message)
+                self._reply(403, False, message, show_state=False)
+            else:
+                log.warning("Refused %s: not the phone", sender)
+                self._reply(403, False, "Forbidden.", show_state=False)
+            return False
+        if not token_ok:
+            log.warning("Refused %s: wrong token", sender)
+            self._reply(401, False, "Wrong token. It must match on both devices.", show_state=False)
+            return False
+        return True
+
+    def _reply(self, status, ok, message, show_state=True):
+        body = {"ok": ok, "message": message}
+        if show_state:
+            body["state"] = self.server.caster.state
+        data = json.dumps(body).encode()
+        try:
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+        except OSError:
+            log.warning("The phone hung up before the reply was sent")
+
+    def log_message(self, *_args):
+        pass  # the handlers above log what matters
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    # On Windows SO_REUSEADDR would let a second listener share the port silently.
+    allow_reuse_address = False
+
+    def __init__(self, address, caster, token, allowed_ips):
+        self.caster = caster
+        self.token = token
+        self.allowed_ips = set(allowed_ips)
+        super().__init__(address, Handler)
+
+    def server_bind(self):
+        self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        # HTTPServer.server_bind also looks up this machine's name, which can hang
+        # at login while the network is still coming up.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = "flickcast", self.server_address[1]
+
+    def handle_error(self, request, client_address):
+        log.warning("Connection from %s broke off: %s", client_address[0], sys.exc_info()[1])
+
+
+# --- commands ---------------------------------------------------------------
+
+
+def lan_ip():
+    """This laptop's address on the local network. Sends nothing."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        try:
+            probe.connect(("192.0.2.1", 9))
+            return probe.getsockname()[0]
+        except OSError:
+            return ""
+
+
+def cmd_init(args):
+    path = Path(args.config)
+    if path.exists():
+        raise ConfigError(f"{path} already exists, so it was left alone.")
+    shutil.copyfile(EXAMPLE_CONFIG, path)
+    set_config_value(path, "token", secrets.token_urlsafe(24))
+    ip = lan_ip()
+    if ip:
+        set_config_value(path, "laptop_ip", ip)
+    print(f"Created {path} with a new random token. laptop_ip is {ip or 'not set: no network'}.")
+
+
+def cmd_pair(args):
+    read_config(args.config)
+    adb = Adb([find_program("adb", "")], "0.0.0.0")
+    adb.start_server()
+    devices = adb.usb_devices()
+    if any(state == "unauthorized" for _, state in devices):
+        raise AdbError("Unlock the phone, tap Allow on the USB debugging prompt, and run this again.")
+    ready = [serial for serial, state in devices if state == "device"]
+    if not ready:
+        raise AdbError("No phone found on USB. Check the cable and that USB debugging is on.")
+    if len(ready) > 1:
+        raise AdbError(f"More than one phone on USB ({', '.join(ready)}). Unplug the others.")
+    _, output = adb.run("-s", ready[0], "shell", "ip -f inet addr show wlan0", timeout=10)
+    match = re.search(r"inet (\d+\.\d+\.\d+\.\d+)", output)
+    if not match:
+        raise AdbError("The phone is not on Wi-Fi. Connect it to the same network and run this again.")
+    set_config_value(args.config, "phone_ip", match.group(1))
+    set_config_value(args.config, "phone_serial", ready[0])
+    print(f"Phone IP is {match.group(1)}, saved to {args.config}.")
+    adb = build_adb(read_config(args.config))
+    adb.enable_wireless(ready[0])
+    time.sleep(1)  # adb on the phone restarts to open the port
+    adb.ensure_connected()
+    print("Wireless adb works. You can unplug the cable.")
+
+
+def cmd_displays(args):
+    parser = read_config(args.config) if Path(args.config).exists() else None
+    found = displays.list_displays()
+    for display in found:
+        print(display.describe())
+    wanted = parser.get("laptop", "tv_display", fallback="auto") if parser else "auto"
+    print(f"\nTV: {displays.pick_tv(found, wanted).describe()}")
+
+
+def cmd_check(args):
+    parser = read_config(args.config)
+    require_token(parser)
+    failed = False
+    try:
+        tv = displays.pick_tv(
+            displays.list_displays(), parser.get("laptop", "tv_display", fallback="auto")
+        )
+        print(f"TV     OK    {tv.describe()}")
+    except displays.DisplayError as err:
+        failed = True
+        print(f"TV     FAIL  {err}")
+    try:
+        print(f"scrcpy OK    {find_program('scrcpy', parser.get('laptop', 'scrcpy_path', fallback=''))}")
+        adb = build_adb(parser)
+        adb.start_server()
+        print(f"Phone  OK    {adb.serial}, screen is {adb.ensure_connected()}")
+    except (AdbError, ConfigError) as err:
+        failed = True
+        print(f"Phone  FAIL  {err}")
+    return 1 if failed else 0
+
+
+def setup_logging():
+    LOG_DIR.mkdir(exist_ok=True)
+    handlers = [logging.handlers.RotatingFileHandler(
+        LOG_DIR / "listener.log", maxBytes=500_000, backupCount=2, encoding="utf-8"
+    )]
+    if sys.stderr is not None:  # pythonw has no console
+        handlers.append(logging.StreamHandler())
+    logging.basicConfig(
+        level=logging.INFO, handlers=handlers, format="%(asctime)s %(levelname)-7s %(message)s"
+    )
+
+
+def make_server(parser, local_test=False):
+    adb = build_adb(parser)
+    laptop = parser["laptop"]
+    player = Player(
+        [find_program("scrcpy", laptop.get("scrcpy_path", "").strip())],
+        shlex.split(laptop.get("scrcpy_args", "")),
+        adb_path=adb.command[0],
+        log_path=LOG_DIR / "scrcpy.log",
+    )
+    caster = Caster(
+        adb, player,
+        tv_display=laptop.get("tv_display", "auto"),
+        require_screen_on=laptop.getboolean("require_screen_on", True),
+        cooldown=laptop.getfloat("cooldown_seconds", 2.0),
+        start_timeout=laptop.getfloat("start_timeout_seconds", 12.0),
+    )
+    host, allowed = ("127.0.0.1", {"127.0.0.1"}) if local_test else ("0.0.0.0", {adb.phone_ip})
+    port = parser.getint("shared", "port", fallback=8765)
+    try:
+        return Server((host, port), caster, require_token(parser), allowed)
+    except OSError as err:
+        raise ConfigError(f"Port {port} is taken. Is the listener already running? ({err})") from err
+
+
+def cmd_serve(args):
+    setup_logging()
+    try:
+        parser = read_config(args.config)
+        server = make_server(parser, args.local_test)
+    except ConfigError as err:
+        log.error("%s", err)
+        return 1
+
+    def warm_up():
+        try:
+            server.caster.adb.start_server()
+        except (AdbError, OSError) as err:
+            log.warning("%s", err)
+        interval = parser.getfloat("laptop", "keepalive_seconds", fallback=60.0)
+        if interval > 0:
+            server.caster.keep_connected(interval)
+
+    threading.Thread(target=warm_up, daemon=True).start()
+    log.info("Listening on port %d for %s", server.server_port, ", ".join(sorted(server.allowed_ips)))
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        log.info("Stopped")
+    return 0
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument("--config", default=str(DEFAULT_CONFIG), help="path to config.ini")
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name, func in (("init", cmd_init), ("pair", cmd_pair), ("displays", cmd_displays),
+                       ("check", cmd_check), ("serve", cmd_serve)):
+        sub = commands.add_parser(name)
+        sub.set_defaults(func=func)
+        if name == "serve":
+            sub.add_argument("--local-test", action="store_true",
+                             help="only accept requests from this laptop, for testing with curl")
+    args = parser.parse_args()
+    displays.use_physical_pixels()
+    try:
+        return args.func(args) or 0
+    except (ConfigError, AdbError, displays.DisplayError) as err:
+        print(f"Error: {err}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
