@@ -75,7 +75,7 @@ class LaptopTest {
         val laptop = laptop()
         for (ask in Ask.entries) assertEquals(Reply(true, "Fine.", sharing = true), laptop.send(ask))
         assertEquals(
-            listOf("POST /toggle", "POST /next", "POST /previous", "GET /status"),
+            listOf("POST /toggle", "POST /start", "POST /stop", "POST /next", "POST /previous", "GET /status"),
             seen.drop(1).map { it.substringBefore(" HTTP") },
         )
     }
