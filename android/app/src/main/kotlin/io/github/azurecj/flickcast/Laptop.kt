@@ -60,7 +60,18 @@ data class Pairing(
     }
 }
 
-data class Reply(val ok: Boolean, val message: String)
+/** [sharing] is null when the laptop did not say. */
+data class Reply(val ok: Boolean, val message: String, val sharing: Boolean? = null)
+
+/** What the phone can ask of the laptop. Windows are the ones Alt+Tab shows. */
+enum class Ask(val method: String, val path: String) {
+    TOGGLE("POST", "/toggle"),
+    START("POST", "/start"),
+    STOP("POST", "/stop"),
+    NEXT_WINDOW("POST", "/next"),
+    PREVIOUS_WINDOW("POST", "/previous"),
+    STATUS("GET", "/status"),
+}
 
 fun ByteArray.toHex() = joinToString("") { "%02x".format(it) }
 
@@ -79,8 +90,8 @@ fun sameSubnet(a: String, b: String, prefixLength: Int): Boolean {
 }
 
 /**
- * Asks the listener on the laptop to start or stop the mirror. Plain sockets instead of an HTTP
- * library, because those may quietly send a request again, and a second toggle undoes the first.
+ * Talks to the listener on the laptop. Plain sockets instead of an HTTP library, because those
+ * may quietly send a request again, and a second toggle undoes the first.
  */
 class Laptop(
     private val pairing: Pairing,
@@ -92,12 +103,20 @@ class Laptop(
     var trusted = false
         private set
 
-    fun toggle(): Reply = try {
+    fun send(ask: Ask): Reply = try {
         if (!trusted && !provesItself()) {
             Reply(false, addressChanged() ?: "The device at ${pairing.laptopIp} did not prove that it is your laptop. If it is, run install.ps1 there again.")
         } else {
-            val answer = request("POST", "/toggle", withToken = true)
-            Reply(answer.optBoolean("ok"), answer.optString("message").ifEmpty { "The laptop gave no reason." })
+            val answer = request(ask.method, ask.path, withToken = true)
+            Reply(
+                answer.optBoolean("ok"),
+                answer.optString("message").ifEmpty { "The laptop gave no reason." },
+                sharing = when (answer.optString("state")) {
+                    "playing" -> true
+                    "stopped" -> false
+                    else -> null
+                },
+            )
         }
     } catch (err: IOException) {
         Reply(false, explain(err))

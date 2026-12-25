@@ -6,16 +6,27 @@ import android.os.VibrationEffect
 import android.os.VibratorManager
 import android.widget.Toast
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/** Turns a flick, or a tap on the button, into one request to the laptop. */
+/** Turns flicks and taps into requests to the laptop. */
 class Caster(private val app: App) {
     private var readyAt = 0L
     private var laptop: Laptop? = null
     private var laptopIs: Pair<Pairing, Home>? = null
+    private val oneByOne = Mutex()
 
+    /** Status requests in a row without an answer. */
+    private var unanswered = 0
+
+    /** Starts or stops sharing. */
     fun toggle(byFlick: Boolean) {
         val now = app.state.value
         val pairing = now.pairing ?: return
@@ -30,18 +41,80 @@ class Caster(private val app: App) {
             finish(Reply(false, "This phone is not on the laptop's Wi-Fi."), byFlick)
             return
         }
+        // A button must do what is on it, even if the mirror was closed on the laptop just now.
+        val ask = if (byFlick) Ask.TOGGLE else if (now.sharing) Ask.STOP else Ask.START
         app.state.update { it.copy(sending = true) }
         app.scope.launch {
             val began = SystemClock.elapsedRealtime()
-            val laptop = laptopFor(pairing, home)
-            val reply = withContext(Dispatchers.IO) { laptop.toggle() }
+            val reply = send(ask, pairing, home)
             app.note("${reply.message} (${((SystemClock.elapsedRealtime() - began) / 1000.0).show(1)} s)")
-            if (laptop.trusted && pairing.gateway == null && home.gateway != null) {
-                app.savePairing(pairing.copy(gateway = home.gateway))
-            }
             readyAt = SystemClock.elapsedRealtime() + COOLDOWN_MS
+            app.state.update { it.copy(sending = false) }
             finish(reply, byFlick)
         }
+    }
+
+    /** Moves through the laptop's windows. */
+    fun move(forward: Boolean, byFlick: Boolean) {
+        val now = app.state.value
+        if (now.sending || !now.sharing) return
+        val pairing = now.pairing ?: return
+        val home = now.home ?: return
+        app.scope.launch {
+            val reply = oneByOne.withLock {
+                // An earlier one in the queue may have found out that the laptop is gone.
+                if (!app.state.value.sharing) return@launch
+                exchange(if (forward) Ask.NEXT_WINDOW else Ask.PREVIOUS_WINDOW, pairing, home)
+            }
+            app.note(reply.message)
+            if (!reply.ok) {
+                finish(reply, byFlick)
+                return@launch
+            }
+            app.state.update { if (it.answer?.good == false) it.copy(answer = null, failure = null) else it }
+            buzz(30)
+        }
+    }
+
+    /**
+     * Keeps State.sharing right until it is cancelled, asking every so many milliseconds. The
+     * laptop doesn't tell the phone when the mirror is closed there.
+     */
+    suspend fun follow(every: Long) = app.state.map { it.home }.distinctUntilChanged().collectLatest {
+        sync()
+        while (true) {
+            delay(every)
+            if (app.state.value.sharing) sync()
+        }
+    }
+
+    private suspend fun sync() {
+        val now = app.state.value
+        val pairing = now.pairing ?: return
+        val home = now.home ?: return
+        // Never more than one ahead of a flick: each takes seconds when the laptop doesn't answer.
+        if (!oneByOne.isLocked) send(Ask.STATUS, pairing, home)
+    }
+
+    private suspend fun send(ask: Ask, pairing: Pairing, home: Home) =
+        oneByOne.withLock { exchange(ask, pairing, home) }
+
+    private suspend fun exchange(ask: Ask, pairing: Pairing, home: Home): Reply {
+        val laptop = laptopFor(pairing, home)
+        val reply = withContext(Dispatchers.IO) { laptop.send(ask) }
+        if (laptop.trusted && pairing.gateway == null && home.gateway != null) {
+            app.savePairing(pairing.copy(gateway = home.gateway))
+        }
+        // No answer means that the laptop is gone, and the mirror with it. One status request can
+        // also get lost.
+        unanswered = if (reply.sharing == null && ask == Ask.STATUS) unanswered + 1 else 0
+        if (unanswered == 1) return reply
+        val sharing = reply.sharing ?: false
+        app.state.update {
+            // What the laptop said before is no longer true then.
+            if (it.sharing == sharing) it else it.copy(sharing = sharing, answer = null, failure = null)
+        }
+        return reply
     }
 
     private fun laptopFor(pairing: Pairing, home: Home): Laptop {
@@ -56,7 +129,6 @@ class Caster(private val app: App) {
     private fun finish(reply: Reply, byFlick: Boolean) {
         app.state.update {
             it.copy(
-                sending = false,
                 answer = Event(System.currentTimeMillis(), reply.message, reply.ok),
                 failure = reply.message.takeIf { byFlick && !reply.ok },
             )
@@ -76,7 +148,7 @@ class Caster(private val app: App) {
     }
 
     private companion object {
-        /** On top of the laptop's own cooldown. */
-        const val COOLDOWN_MS = 4_000
+        /** Between starting and stopping, counted from the laptop's answer. */
+        const val COOLDOWN_MS = 2_500
     }
 }

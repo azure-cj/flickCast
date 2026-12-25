@@ -46,7 +46,7 @@ class LaptopTest {
     fun `proves the laptop once, then toggles`() {
         serve()
         val laptop = laptop()
-        repeat(2) { assertEquals(Reply(true, "Now showing on LG TV."), laptop.toggle()) }
+        repeat(2) { assertEquals(Reply(true, "Now showing on LG TV."), laptop.send(Ask.TOGGLE)) }
         assertTrue(laptop.trusted)
         assertEquals(listOf("GET /hello", "POST /toggle", "POST /toggle"), seen.map { it.substringBefore("?").substringBefore(" HTTP") })
         assertFalse("the first request must not carry the token", pairing.token in seen[0])
@@ -56,7 +56,7 @@ class LaptopTest {
     @Test
     fun `never sends the token to another device`() {
         serve(token = "some-other-token-123")
-        val reply = laptop().toggle()
+        val reply = laptop().send(Ask.TOGGLE)
         assertFalse(reply.ok)
         assertTrue(reply.message, "did not prove" in reply.message)
         assertTrue(seen.none { pairing.token in it })
@@ -66,14 +66,31 @@ class LaptopTest {
     @Test
     fun `passes on why the laptop refused`() {
         serve(answer = """{"ok": false, "message": "The TV is not connected."}""")
-        assertEquals(Reply(false, "The TV is not connected."), laptop().toggle())
+        assertEquals(Reply(false, "The TV is not connected."), laptop().send(Ask.TOGGLE))
+    }
+
+    @Test
+    fun `asks for each thing in its own way and reads whether the phone is showing`() {
+        serve(answer = """{"ok": true, "message": "Fine.", "state": "playing"}""")
+        val laptop = laptop()
+        for (ask in Ask.entries) assertEquals(Reply(true, "Fine.", sharing = true), laptop.send(ask))
+        assertEquals(
+            listOf("POST /toggle", "POST /next", "POST /previous", "GET /status"),
+            seen.drop(1).map { it.substringBefore(" HTTP") },
+        )
+    }
+
+    @Test
+    fun `knows when the laptop stopped showing the phone`() {
+        serve(answer = """{"ok": false, "message": "The phone is not showing on the laptop.", "state": "stopped"}""")
+        assertEquals(false, laptop().send(Ask.NEXT_WINDOW).sharing)
     }
 
     @Test
     fun `explains a laptop without the listener`() {
         server.close()
-        assertTrue(laptop().toggle().message.contains("flickCast is not running there"))
-        assertTrue(laptop("192.0.2.77").toggle().message.contains("changed from 192.0.2.50 to 192.0.2.77"))
+        assertTrue(laptop().send(Ask.TOGGLE).message.contains("flickCast is not running there"))
+        assertTrue(laptop("192.0.2.77").send(Ask.TOGGLE).message.contains("changed from 192.0.2.50 to 192.0.2.77"))
     }
 
     @Test
@@ -86,15 +103,13 @@ class LaptopTest {
             override fun createSocket(host: InetAddress, port: Int) = createSocket()
             override fun createSocket(host: InetAddress, port: Int, from: InetAddress, fromPort: Int) = createSocket()
         }
-        assertTrue("VPN" in Laptop(pairing, blocked, pairing.phoneIp).toggle().message)
+        assertTrue("VPN" in Laptop(pairing, blocked, pairing.phoneIp).send(Ask.TOGGLE).message)
     }
 
     @Test
     fun `explains an answer that is not from flickCast`() {
-        thread(isDaemon = true) {
-            server.accept().use { it.getOutputStream().write("HTTP/1.0 200 OK\r\n\r\n<html>".toByteArray()) }
-        }
-        assertFalse(laptop().toggle().ok)
+        serve(answer = "<html>")
+        assertTrue("makes no sense" in laptop().send(Ask.TOGGLE).message)
     }
 
     @Test

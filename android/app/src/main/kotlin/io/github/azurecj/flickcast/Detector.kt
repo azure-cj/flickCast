@@ -96,8 +96,8 @@ fun Double.show(decimals: Int = 0): String = String.format(Locale.US, "%.${decim
  * Decides whether a stretch of motion was one sharp forward flick.
  *
  * Android's axes, with the phone upright in front of you: x points right, y points to the top
- * edge, z points out of the screen. Tipping the top edge away from you, towards the TV, is a
- * negative rotation around x.
+ * edge, z points out of the screen. Tipping the top edge away from you is a negative rotation
+ * around x.
  *
  * A flick is one short, strong burst of rotation around that axis. Ordinary handling fails at
  * least one of these tests:
@@ -122,6 +122,9 @@ class Detector(private val limits: Thresholds) {
     /** The latest burst measured, flick or not. */
     var lastBurst: Burst? = null
         private set
+
+    /** When a flick to a side was last recognised. A forward one may follow without a calm moment. */
+    var sideFlickAt = Double.NEGATIVE_INFINITY
 
     private fun reset() {
         samples.clear()
@@ -220,7 +223,7 @@ class Detector(private val limits: Thresholds) {
             "turned ${burst.angle.show()} degrees"
         burst.share < limits.axisShare -> "wrong direction (${(burst.share * 100).show()}% around ${limits.axis})"
         burst.jolt < limits.minJolt -> "no jolt (${burst.jolt.show(1)} of ${limits.minJolt.show(1)} m/s²)"
-        burst.calm > limits.calmRotation -> "already moving before it"
+        burst.calm > limits.calmRotation && burst.start - sideFlickAt > 1.0 -> "already moving before it"
         burst.windUp >= burst.peak -> SWINGING_BACK
         !burst.upright -> "not held upright, facing you"
         else -> ""
@@ -240,6 +243,8 @@ class Detector(private val limits: Thresholds) {
             pose.y < -6.0 || pose.z < -4.0 -> "ended upside down or face down"
             // Stiller than a hand can hold it.
             pose.z > 9.0 && recent.map { it.gyro.norm }.average() < 0.03 -> "put down on something"
+            // With the phone held diagonally, a twist to a side can look like a forward flick.
+            burst.start < sideFlickAt -> "a flick to a side"
             else -> ""
         }
     }

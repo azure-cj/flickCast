@@ -21,7 +21,8 @@ screen = laptop
 # After the last flick to the left or right, the highlighted window opens this
 # many seconds later.
 pick_after_seconds = 1.5
-# Shortest time between two changes, on top of the app's own 2.5 seconds.
+# Shortest time between starting and stopping. The app also ignores flicks for
+# 2.5 seconds, so a lower value here only matters for its buttons.
 cooldown_seconds = 2
 # Ask the phone over adb whether its screen is on, and ignore the flick if not.
 require_screen_on = yes

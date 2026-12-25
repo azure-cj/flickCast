@@ -10,8 +10,15 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val app get() = application as App
@@ -27,26 +34,31 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val requests = Requests(
+        notifications = {
+            refusedBefore = shouldShowRequestPermissionRationale(POST_NOTIFICATIONS)
+            askToNotify.launch(POST_NOTIFICATIONS)
+        },
+        background = ::askForBackground,
+        autoStart = { app.openAutoStart(this) },
+        wifi = { startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) },
+    )
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) { app.caster.follow(every = 5_000) }
+        }
         setContent {
             val state by app.state.collectAsStateWithLifecycle()
             FlickCastTheme {
+                var adjusting by rememberSaveable { mutableStateOf(false) }
                 val recording = state.recording
-                if (recording != null) {
-                    RecordingScreen(recording, onCancel = app.recorder::cancel)
-                } else {
-                    MainScreen(
-                        state,
-                        app,
-                        onAllowNotifications = {
-                            refusedBefore = shouldShowRequestPermissionRationale(POST_NOTIFICATIONS)
-                            askToNotify.launch(POST_NOTIFICATIONS)
-                        },
-                        onAllowBackground = ::askForBackground,
-                        onAllowAutoStart = { app.openAutoStart(this) },
-                    )
+                when {
+                    recording != null -> RecordingScreen(recording, onCancel = app.recorder::cancel)
+                    adjusting && state.pairing != null -> AdjustScreen(state, app, onBack = { adjusting = false })
+                    else -> MainScreen(state, app, requests, onAdjust = { adjusting = true })
                 }
             }
         }
@@ -55,6 +67,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         app.checkPermissions()
+        app.dropOldAnswer()
         app.startWatching()
     }
 

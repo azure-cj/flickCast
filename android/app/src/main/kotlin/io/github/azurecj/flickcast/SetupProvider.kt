@@ -41,6 +41,7 @@ class SetupProvider : ContentProvider() {
             "status" -> send { status() }
             "log" -> send { app.readLog() }
             "recordings" -> send { app.recorder.export() }
+            "movement" -> send { app.movement.toCsv() }
             else -> throw FileNotFoundException("Nothing at $uri")
         }
     }

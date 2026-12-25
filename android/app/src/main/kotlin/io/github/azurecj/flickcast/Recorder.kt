@@ -17,8 +17,7 @@ class Recorder(private val app: App) {
     @Volatile
     private var cue = 0
 
-    fun recordFlicks() = record("flicks") {
-        show(Cue(0, FLICKS))
+    fun recordFlicks() = record("flicks", Cue(0, FLICKS)) {
         delay(3_000)
         for (number in 1..FLICKS) {
             cue = number
@@ -30,7 +29,7 @@ class Recorder(private val app: App) {
         }
     }
 
-    fun recordHandling() = record("handling") {
+    fun recordHandling() = record("handling", Cue(0, 0, secondsLeft = HANDLING_SECONDS)) {
         for (left in HANDLING_SECONDS downTo 1) {
             show(Cue(0, 0, secondsLeft = left))
             delay(1_000)
@@ -64,13 +63,13 @@ class Recorder(private val app: App) {
 
     private fun show(cue: Cue) = app.state.update { it.copy(recording = cue) }
 
-    private fun record(kind: String, steps: suspend () -> Unit) {
+    private fun record(kind: String, first: Cue, steps: suspend () -> Unit) {
         if (job?.isActive == true) return
         cue = 0
         val rows = Collections.synchronizedList(mutableListOf<Pair<Sample, Int>>())
         job = app.scope.launch {
             // This also makes the service let go of the sensors.
-            show(Cue(0, 0))
+            show(first)
             val feed = SensorFeed(app) { rows += it to cue }
             try {
                 steps()

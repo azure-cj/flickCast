@@ -39,6 +39,8 @@ data class State(
     val home: Home? = null,
     val screenOn: Boolean = true,
     val sending: Boolean = false,
+    /** Whether the laptop is showing this phone, as far as it last said. */
+    val sharing: Boolean = false,
     val answer: Event? = null,
     /** Why the latest flick failed, for the notification. A tap shows its answer on the screen. */
     val failure: String? = null,
@@ -59,11 +61,12 @@ data class State(
 
     val headline
         get() = when {
-            pairing == null -> "Not paired yet"
-            !enabled -> "Off"
-            sending -> "Asking the laptop…"
-            home == null -> "Waiting for your home Wi-Fi"
-            else -> "Ready for a flick"
+            pairing == null -> "Connect your laptop"
+            sending -> "Asking the laptop"
+            home == null -> "Waiting for Wi-Fi"
+            sharing -> "Sharing now"
+            !enabled -> "Flicks are off"
+            else -> "Ready to share"
         }
 }
 
@@ -72,6 +75,7 @@ class App : Application() {
     val state by lazy { MutableStateFlow(load()) }
     val caster by lazy { Caster(this) }
     val recorder by lazy { Recorder(this) }
+    val movement = RecentMovement()
 
     private val prefs by lazy { getSharedPreferences("flickcast", Context.MODE_PRIVATE) }
     private val logFile by lazy { File(filesDir, "flicks.log") }
@@ -139,7 +143,16 @@ class App : Application() {
     }
 
     fun addMovement(text: String, flick: Boolean) = state.update {
-        it.copy(movements = (listOf(Event(System.currentTimeMillis(), text, flick)) + it.movements).take(8))
+        val now = System.currentTimeMillis()
+        // One movement can fail as a flick one way and then count as one the other way.
+        val before = if (flick) it.movements.dropWhile { last -> !last.good && now - last.at < 1_000 } else it.movements
+        it.copy(movements = (listOf(Event(now, text, flick)) + before).take(8))
+    }
+
+    /** Yesterday's error should not be today's headline. */
+    fun dropOldAnswer() = state.update {
+        val age = System.currentTimeMillis() - (it.answer?.at ?: return@update it)
+        if (age > 10 * 60_000) it.copy(answer = null, failure = null) else it
     }
 
     /** Writes a line to the log that "listener.py phone-log" shows. Never pass it the token. */

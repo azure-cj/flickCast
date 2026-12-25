@@ -470,7 +470,7 @@ def cmd_phone_log(args):
     adb = build_adb(load(args.config))
     adb.ensure_connected()
     require_app(adb, adb.serial)
-    what = "recordings" if args.recordings else "log"
+    what = "recordings" if args.recordings else "movement" if args.movement else "log"
     code, output = adb.run("-s", adb.serial, "shell", "content", "read", *app_uri(what), timeout=60)
     if code != 0 or "Error while accessing provider" in output:
         raise AdbError(f"The app did not answer: {output[:300]}")
@@ -589,6 +589,8 @@ def main():
         sub.set_defaults(func=func)
         if name == "phone-log":
             sub.add_argument("--recordings", action="store_true", help="show the recorded motion instead")
+            sub.add_argument("--movement", action="store_true",
+                             help="show the last two minutes of motion instead, to find out why a flick was missed")
         if name == "serve":
             sub.add_argument("--local-test", action="store_true",
                              help="only accept requests from this laptop, for testing with curl")

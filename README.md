@@ -62,7 +62,7 @@ powershell -ExecutionPolicy Bypass -File laptop\install.ps1
 
 This starts the listener now and at every login, without a window. It also adds a firewall rule that lets only the phone in, which is why Windows asks for permission. Undo both with `-Remove`.
 
-In the app, tap **Start or stop without a flick** to try the whole chain. Then try a flick: hold the phone upright, facing you, and tip its top edge sharply away from you.
+In the app, tap **Start** to try the whole chain, and **Stop** to end it. Then try a flick: hold the phone upright, facing you, and tip its top edge sharply away from you.
 
 ## Switching windows
 
@@ -75,25 +75,30 @@ While the phone is showing on the laptop:
 | Stop flicking | After 1.5 seconds the highlighted window opens |
 | Forward | Stops showing the phone |
 
+For a flick to the side, tip the top edge left or right, or turn your forearm so that the screen faces that way, and let the hand come back at once. Turning the phone and leaving it there doesn't count, so you can still watch videos sideways. The app also has buttons for the next and previous window.
+
 The phone is one of the windows in the list, so you can flick back to it. `pick_after_seconds` in `config.ini` changes the pause. Windows doesn't let other programs press keys while one that runs as administrator is in front, or while the laptop is locked.
 
 ## Tuning
 
-Your grip and your phone decide what a flick looks like. If flicks are missed, or everyday movement starts the mirror, either move the slider in the app or let it learn:
+Your grip and your phone decide what a flick looks like. If forward flicks are missed, or everyday movement starts the mirror, tap **Adjust** in the app. Move the slider, or let the app learn:
 
-1. Tap **Record 10 flicks** and flick once each time the phone buzzes. Flick the way you really will: hard practice flicks lead to settings that are too strict.
-2. Tap **Record everyday movement** and handle the phone as usual for a minute, without flicking.
+1. Record **10 forward flicks**. Flick once each time the phone buzzes. Flick the way you really will: hard practice flicks lead to settings that are too strict.
+2. Record **Everyday movement**. Handle the phone as usual for a minute, without flicking.
 3. The app compares its current settings with better ones and lets you choose. It uses all recordings, and leaves out missed cues and flicks much weaker than the rest.
 
-**Recent movements** in the app says why a movement did or didn't count:
+**Recent movements** on the same page says why a movement did or didn't count:
 
 | It says | On real flicks, this helps |
 | --- | --- |
 | too gentle | Move the slider toward Lighter. |
-| wrong direction, too slow, turned N degrees, no jolt | Record 10 flicks. |
+| wrong direction, too slow, turned N degrees, no jolt | Record 10 forward flicks. |
 | already moving before it | Hold the phone still for a moment first. |
 | swinging back from the other way | Pull the phone back more gently before the flick, and don't flick while you are still raising it. |
 | put down on something | Let the phone swing back a little instead of stopping dead. |
+| to the side: too gentle, too slow | Flick to the side faster. It should take about a fifth of a second. |
+| to the side: turned N degrees, wrong direction | Turn the phone a little further, and only to the side. |
+| to the side: turned and stayed there | Bring the phone back right after the flick. |
 
 ## Settings
 
@@ -107,14 +112,14 @@ This tests the screen, scrcpy and the connection to the phone, and says what to 
 python laptop\listener.py check
 ```
 
-When a flick fails, the phone shows why, and its notification has the full text. The laptop's logs are `logs/listener.log` and `logs/scrcpy.log`, and `python laptop\listener.py phone-log` shows the app's.
+When a flick fails, the phone shows why, and its notification has the full text. The laptop's logs are `logs/listener.log` and `logs/scrcpy.log`, and `python laptop\listener.py phone-log` shows the app's. With `--movement` it shows the last two minutes of motion instead, to find out why a flick was missed.
 
 | Problem | What to do |
 | --- | --- |
 | "Wireless adb is off on the phone" | The phone restarted, which turns it off. Plug it into the laptop by USB and flick again. |
 | The same message after every screen lock | Some phones close adb when locked. In Developer options, set **Default USB configuration** to **No data transfer**. If that doesn't help, pair **Wireless debugging** as below, and turn it on when needed. |
 | "No answer from the laptop" | Wake the laptop and check that it is on the same Wi-Fi. If it is, run `install.ps1` again to restart the listener. |
-| "Waiting for your home Wi-Fi" while you are on it | The router or its addresses changed. Plug the phone in, then run `pair` and `install.ps1` again. |
+| "Waiting for Wi-Fi" while you are on it | The router or its addresses changed. Plug the phone in, then run `pair` and `install.ps1` again. |
 | "This phone's address changed" | Plug the phone in, then run `pair` and `install.ps1` again. To stop this happening, reserve the address in the router. |
 | Flicks stop working after a while | Android closed the app. Allow the battery and auto-start requests in the app, and lock flickCast in the list of recent apps. On Infinix and Tecno, the auto-start list is in **Phone Master**. |
 | "The TV is not connected" | This appears with `screen = tv`. Turn the TV on, pick the right HDMI input, and set Win+P to Extend. |

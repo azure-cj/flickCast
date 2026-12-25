@@ -17,13 +17,15 @@ class Recording(val rows: List<Pair<Sample, Int>>) {
         }
     }
 
-    fun save(file: File) = file.bufferedWriter().use { out ->
-        out.appendLine(HEADER)
+    fun toCsv() = buildString {
+        appendLine(HEADER)
         for ((s, cue) in rows) {
             val values = listOf(s.t, s.gyro.x, s.gyro.y, s.gyro.z, s.accel.x, s.accel.y, s.accel.z)
-            out.appendLine(values.joinToString(",") { it.show(4) } + ",$cue")
+            appendLine(values.joinToString(",") { it.show(4) } + ",$cue")
         }
     }
+
+    fun save(file: File) = file.writeText(toCsv())
 
     companion object {
         private const val HEADER = "t,gx,gy,gz,ax,ay,az,cue"
@@ -36,4 +38,18 @@ class Recording(val rows: List<Pair<Sample, Int>>) {
             },
         )
     }
+}
+
+/** The last two minutes of movement, to find out why a flick was missed. It stays in memory. */
+class RecentMovement {
+    private val samples = ArrayDeque<Sample>()
+
+    @Synchronized
+    fun add(sample: Sample) {
+        samples.addLast(sample)
+        while (sample.t - samples.first().t > 120) samples.removeFirst()
+    }
+
+    @Synchronized
+    fun toCsv() = Recording(samples.map { it to 0 }).toCsv()
 }

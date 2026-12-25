@@ -16,6 +16,7 @@ import android.os.IBinder
 import android.os.PowerManager
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -53,6 +54,11 @@ class FlickService : Service() {
             app.state.map { if (it.listening) it.thresholds else null }.distinctUntilChanged().collect(::listen)
         }
         scope.launch {
+            // Flicks to a side depend on it.
+            app.state.map { it.listening }.distinctUntilChanged()
+                .collectLatest { if (it) app.caster.follow(every = 15_000) }
+        }
+        scope.launch {
             app.state.map { it.headline to it.failure }.distinctUntilChanged()
                 .collect { manager.notify(ID, notification()) }
         }
@@ -64,14 +70,23 @@ class FlickService : Service() {
         feed = null
         if (limits == null) return
         val detector = Detector(limits)
+        val sides = SideFlicks()
         feed = SensorFeed(this) { sample ->
+            app.movement.add(sample)
+            // Flicks to a side mean something only while the laptop shows the phone.
+            val sharing = app.state.value.sharing
+            val side = sides.feed(sample).takeIf { sharing }
+            val sideReason = sides.lastReason.takeIf { sharing }.orEmpty()
+            sides.lastReason = ""
+            if (side != null) detector.sideFlickAt = sample.t
             val flick = detector.feed(sample)
             val reason = detector.lastReason
             detector.lastReason = ""
-            if (flick != null) {
-                scope.launch { onFlick(flick) }
-            } else if (reason.isNotEmpty()) {
-                scope.launch { app.addMovement("Not a flick: $reason", false) }
+            when {
+                flick != null -> scope.launch { onFlick(flick) }
+                side != null -> scope.launch { onSideFlick(side) }
+                reason.isNotEmpty() -> scope.launch { onRejected("Not a flick: $reason") }
+                sideReason.isNotEmpty() -> scope.launch { onRejected("Not a flick to a side: $sideReason") }
             }
         }
     }
@@ -81,6 +96,20 @@ class FlickService : Service() {
         app.note(text)
         app.addMovement(text, true)
         if (app.state.value.listening) app.caster.toggle(byFlick = true)
+    }
+
+    private fun onSideFlick(side: Side) {
+        val text = if (side == Side.LEFT) "Flick left" else "Flick right"
+        app.note(text)
+        app.addMovement(text, true)
+        if (app.state.value.listening) app.caster.move(forward = side == Side.LEFT, byFlick = true)
+    }
+
+    private fun onRejected(text: String) {
+        val last = app.state.value.movements.firstOrNull()
+        // Right after a flick it is only the hand swinging back.
+        if (last != null && last.good && System.currentTimeMillis() - last.at < 500) return
+        app.addMovement(text, false)
     }
 
     private fun notification(): Notification {
