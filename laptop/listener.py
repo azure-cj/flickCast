@@ -352,7 +352,8 @@ def cmd_pair(args):
     adb.start_server()
     devices = adb.usb_devices()
     if any(state == "unauthorized" for _, state in devices):
-        raise AdbError("Unlock the phone, tap Allow on the USB debugging prompt, and run this again.")
+        raise AdbError("Unlock the phone, tick \"Always allow from this computer\" on the USB debugging "
+                       "prompt, tap Allow, and run this again.")
     ready = [serial for serial, state in devices if state == "device"]
     if not ready:
         raise AdbError("No phone found on USB. Check the cable and that USB debugging is on.")
@@ -371,7 +372,15 @@ def cmd_pair(args):
     adb = build_adb(load(args.config))
     adb.enable_wireless(ready[0])
     time.sleep(1)  # adb on the phone restarts to open the port
-    adb.ensure_connected()
+    try:
+        adb.ensure_connected()
+    except AdbError:
+        if not adb.waiting_for_approval:
+            raise
+        # adb on the phone has just restarted, and forgets an approval given once.
+        print('The phone asks again. Tick "Always allow from this computer" first, then tap Allow.', flush=True)
+        if not adb.wait_for_approval():
+            raise
     print("Wireless adb works.")
     code, output = adb.run("-s", ready[0], "push", str(Path(args.config).resolve()), PHONE_COPY, timeout=15)
     if code == 0:

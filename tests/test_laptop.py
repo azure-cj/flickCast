@@ -1,6 +1,8 @@
 """Runs the real listener over HTTP against a stand-in phone and scrcpy."""
 
+import contextlib
 import http.client
+import io
 import json
 import os
 import sys
@@ -274,6 +276,47 @@ class FailureCase(ListenerCase):
     def test_missing_tv_explains(self):
         self.build(monitors=(SCREEN,))
         self.assertIn("TV is not connected", self.call()[1]["message"])
+
+
+class PairCase(ListenerCase):
+    def pair(self, wait=60, **phone):
+        self.build({"usb": "device", "connected": False, "listening": False, **phone})
+        config = self.dir / "config.ini"
+        config.write_text(settings.EXAMPLE_CONFIG.read_text("utf8").replace("CHANGE_ME", TOKEN), "utf8")
+
+        class PairAdb(FakeAdb):
+            def __init__(self, command, *args):
+                super().__init__([PY, str(HERE / "fakes" / "fake_adb.py")], *args)
+
+            def wait_for_approval(self, seconds=wait):
+                return super().wait_for_approval(seconds)
+
+        for name, value in (("Adb", PairAdb), ("find_program", lambda *args: "adb")):
+            self.addCleanup(setattr, listener, name, getattr(listener, name))
+            setattr(listener, name, value)
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            try:
+                listener.cmd_pair(type("Args", (), {"config": config}))
+            finally:
+                self.saved = listener.load(config)
+        return out.getvalue()
+
+    def test_pair_saves_the_phone(self):
+        out = self.pair()
+        self.assertIn("Wireless adb works.", out)
+        self.assertNotIn("asks again", out)
+        self.assertEqual(self.saved["shared"]["phone_ip"], "192.0.2.50")
+        self.assertEqual(self.saved["laptop"]["phone_serial"], "FAKEUSB123")
+
+    def test_pair_waits_when_the_phone_asks_again(self):
+        out = self.pair(authorized=False, allowed_at=time.time() + 4)
+        self.assertIn("The phone asks again.", out)
+        self.assertIn("Wireless adb works.", out)
+
+    def test_pair_gives_up_when_nobody_answers(self):
+        with self.assertRaises(listener.AdbError) as ctx:
+            self.pair(wait=2, authorized=False)
+        self.assertIn("Always allow", str(ctx.exception))
 
 
 class GateCase(ListenerCase):

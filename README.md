@@ -40,7 +40,7 @@ In your router, reserve the current addresses of the laptop and the phone so the
 1. On the phone, open **Settings > About phone** and tap **Build number** seven times. On some phones it is one level deeper, under the version or software information.
 2. Open **Developer options** and turn on **USB debugging**.
 3. Connect the phone to your home Wi-Fi and plug it into the laptop.
-4. Run this, and tap **Always allow** and **Allow** on the phone:
+4. Run this. On the phone, tick **Always allow from this computer** first, then tap **Allow**. If it asks a second time, do the same again:
 
 ```powershell
 python laptop\listener.py pair

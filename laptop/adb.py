@@ -133,6 +133,16 @@ class Adb:
             return False  # each new try would pop up the phone's prompt again
         return self.port_open(timeout=3) and self.connect() is None
 
+    def wait_for_approval(self, seconds=60):
+        """Give the user time to tap Allow. Returns whether the phone is connected."""
+        until = time.monotonic() + seconds
+        while time.monotonic() < until:
+            if self.wakefulness():
+                return True
+            time.sleep(1)
+        # An approval given on another link only counts for a new connection.
+        return self.connect() is None
+
     def ensure_connected(self, phone_is_here=False):
         """Return the phone's wakefulness, reconnecting first if the link dropped.
 
@@ -165,7 +175,10 @@ class Adb:
     def explain(reason):
         text = reason.lower()
         if "unauthorized" in text or "authenticat" in text or "authorizing" in text:
-            return "The phone has not approved this laptop. Unlock it and tap Allow on the debugging prompt."
+            return (
+                "The phone has not approved this laptop. Unlock it, tick \"Always allow from this "
+                "computer\" on the debugging prompt, and tap Allow."
+            )
         if not text or "timed out" in text or "offline" in text or "failed to connect" in text:
             return "The phone's adb is not responding. Turn USB debugging off and on, then flick again."
         return f"adb could not reach the phone: {reason}"

@@ -10,6 +10,9 @@ with open(path) as f:
     phone = json.load(f)
 args = sys.argv[1:]
 serial = None
+if time.time() > phone.get("allowed_at", float("inf")):  # the user taps Allow
+    phone["authorized"] = True
+    phone["connected"] = phone["connected"] or phone.get("asked", False)
 if args[0] == "-s":
     serial, args = args[1], args[2:]
 
@@ -46,6 +49,7 @@ if command == "connect":
         time.sleep(30)
     if not phone["authorized"]:
         # The real adb also exits 0 here.
+        phone["asked"] = True
         finish(f"failed to authenticate to {args[1]}")
     phone["connected"] = True
     finish(f"connected to {args[1]}")
@@ -53,6 +57,10 @@ if serial and "FAKEUSB123" not in serial and not phone["connected"]:
     finish(f"error: device '{serial}' not found", 1)
 if command == "get-state":
     finish("device")
+if command == "push":
+    finish("1 file pushed")
+if command == "shell" and args[1].startswith("ip "):
+    finish("    inet 192.0.2.50/24 brd 192.0.2.255 scope global wlan0")
 if command == "shell":
     finish(f"  mWakefulness={phone['wake']}")
 finish(f"fake adb: unknown command {args}", 1)
