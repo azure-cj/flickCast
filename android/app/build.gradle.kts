@@ -1,3 +1,5 @@
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -43,6 +45,10 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
             signingConfig = signingConfigs.findByName("release")
         }
+    }
+
+    testOptions.unitTests.all {
+        it.testLogging { exceptionFormat = TestExceptionFormat.FULL }
     }
 
     lint {
