@@ -1,0 +1,161 @@
+package io.github.azurecj.flickcast
+
+import android.app.Application
+import android.app.ForegroundServiceStartNotAllowedException
+import android.app.NotificationManager
+import android.content.Context
+import android.content.Intent
+import android.net.Network
+import android.os.PowerManager
+import android.util.Log
+import androidx.core.content.edit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
+import java.time.LocalDateTime
+import java.time.temporal.ChronoUnit
+
+/** The Wi-Fi the laptop is on, while the phone is connected to it. */
+data class Home(val network: Network, val myAddress: String, val gateway: String?)
+
+/** Something the detector saw, or what the laptop answered. */
+data class Event(val at: Long, val text: String, val good: Boolean)
+
+/** Progress of a recording. Cue 0 is the wait before the first one. */
+data class Cue(val number: Int, val total: Int, val now: Boolean = false, val secondsLeft: Int = 0)
+
+data class State(
+    val pairing: Pairing? = null,
+    val enabled: Boolean = true,
+    val thresholds: Thresholds = Thresholds(),
+    val home: Home? = null,
+    val screenOn: Boolean = true,
+    val sending: Boolean = false,
+    val answer: Event? = null,
+    val movements: List<Event> = emptyList(),
+    val recording: Cue? = null,
+    val recordedFlicks: Int = 0,
+    val recordedHandlingSeconds: Int = 0,
+    val suggestion: Suggestion? = null,
+    val canNotify: Boolean = true,
+    val canRunInBackground: Boolean = true,
+) {
+    /** Whether the motion sensors should be on. */
+    val listening get() = pairing != null && enabled && screenOn && home != null && recording == null
+
+    val headline
+        get() = when {
+            pairing == null -> "Not paired yet"
+            !enabled -> "Off"
+            sending -> "Asking the laptop…"
+            home == null -> "Waiting for your home Wi-Fi"
+            else -> "Ready for a flick"
+        }
+}
+
+class App : Application() {
+    val scope = MainScope()
+    val state by lazy { MutableStateFlow(load()) }
+    val caster by lazy { Caster(this) }
+    val recorder by lazy { Recorder(this) }
+
+    private val prefs by lazy { getSharedPreferences("flickcast", Context.MODE_PRIVATE) }
+    private val logFile by lazy { File(filesDir, "flicks.log") }
+
+    override fun onCreate() {
+        super.onCreate()
+        HomeNetwork(this).watch()
+        scope.launch { recorder.refresh() }
+    }
+
+    fun pair(pairing: Pairing) {
+        savePairing(pairing)
+        note("Paired with the laptop at ${pairing.laptopIp}")
+        startWatching()
+    }
+
+    fun savePairing(pairing: Pairing) {
+        prefs.edit { putString("pairing", pairing.toJson()) }
+        state.update { it.copy(pairing = pairing) }
+    }
+
+    fun setEnabled(on: Boolean) {
+        prefs.edit { putBoolean("enabled", on) }
+        state.update { it.copy(enabled = on) }
+        if (on) startWatching() else stopService(Intent(this, FlickService::class.java))
+    }
+
+    fun setThresholds(limits: Thresholds) {
+        prefs.edit { putString("thresholds", limits.toJson()) }
+        state.update { it.copy(thresholds = limits, suggestion = null) }
+        note("New settings: ${limits.toJson()}")
+    }
+
+    /** Starts the service if the phone is paired and flicks are switched on. */
+    fun startWatching() {
+        val now = state.value
+        if (now.pairing == null || !now.enabled) return
+        try {
+            startForegroundService(Intent(this, FlickService::class.java))
+        } catch (err: ForegroundServiceStartNotAllowedException) {
+            note("Android did not allow a start in the background: ${err.message}")
+        }
+    }
+
+    fun checkPermissions() = state.update {
+        it.copy(
+            canNotify = getSystemService(NotificationManager::class.java).areNotificationsEnabled(),
+            canRunInBackground = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName),
+        )
+    }
+
+    fun addMovement(text: String, flick: Boolean) = state.update {
+        it.copy(movements = (listOf(Event(System.currentTimeMillis(), text, flick)) + it.movements).take(8))
+    }
+
+    /** Writes a line to the log that "listener.py phone-log" shows. Never pass it the token. */
+    fun note(text: String) {
+        Log.i("flickCast", text)
+        val line = "${LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS)} $text\n"
+        scope.launch {
+            withContext(logThread) {
+                if (logFile.length() > MAX_LOG) logFile.writeText(logFile.readText().takeLast(MAX_LOG / 2))
+                logFile.appendText(line)
+            }
+        }
+    }
+
+    fun readLog(): String = if (logFile.exists()) logFile.readText() else ""
+
+    private fun load() = State(
+        pairing = prefs.getString("pairing", null)?.let { runCatching { Pairing.fromJson(it) }.getOrNull() },
+        enabled = prefs.getBoolean("enabled", true),
+        thresholds = prefs.getString("thresholds", null)?.let { runCatching { thresholdsFromJson(it) }.getOrNull() }
+            ?: Thresholds(),
+    )
+
+    private companion object {
+        const val MAX_LOG = 200_000
+        val logThread = Dispatchers.IO.limitedParallelism(1)
+    }
+}
+
+fun Thresholds.toJson(): String = JSONObject()
+    .put("axis", axis).put("peak_rotation", peakRotation).put("start_rotation", startRotation)
+    .put("max_duration_ms", maxDurationMs).put("min_angle", minAngle).put("max_angle", maxAngle)
+    .put("axis_share", axisShare).put("min_jolt", minJolt).put("calm_rotation", calmRotation)
+    .put("after_ms", afterMs).toString()
+
+fun thresholdsFromJson(text: String) = JSONObject(text).run {
+    Thresholds(
+        axis = getString("axis"), peakRotation = getDouble("peak_rotation"), startRotation = getDouble("start_rotation"),
+        maxDurationMs = getDouble("max_duration_ms"), minAngle = getDouble("min_angle"), maxAngle = getDouble("max_angle"),
+        axisShare = getDouble("axis_share"), minJolt = getDouble("min_jolt"), calmRotation = getDouble("calm_rotation"),
+        afterMs = getDouble("after_ms"),
+    )
+}

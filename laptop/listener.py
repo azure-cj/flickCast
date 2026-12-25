@@ -4,6 +4,7 @@
     python listener.py pair       set up wireless adb, phone on a USB cable
     python listener.py displays   show the monitors and which one is the TV
     python listener.py check      test the TV and phone without starting anything
+    python listener.py phone-log  show what the app on the phone saw and did
     python listener.py serve      wait for flicks (what runs at login)
 """
 
@@ -25,20 +26,24 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "shared"))
-
-import displays  # noqa: E402
-from adb import Adb, AdbError  # noqa: E402
-from player import Player, PlayerError  # noqa: E402
-from settings import (  # noqa: E402
+import displays
+from adb import Adb, AdbError
+from player import Player, PlayerError
+from settings import (
     DEFAULT_CONFIG, EXAMPLE_CONFIG, ROOT, ConfigError,
     number, read_config, require_ip, require_token, set_config_value,
 )
 
 LOG_DIR = ROOT / "logs"
-PHONE_COPY = "/sdcard/Download/flickcast.ini"
+APP = "io.github.azurecj.flickcast"
+APP_DOWNLOAD = "https://github.com/azure-cj/flickCast/releases/latest"
 
 log = logging.getLogger("flickcast")
+
+
+def proof(token, nonce):
+    """Shows that both sides know the token, without sending it. Laptop.kt does the same."""
+    return hmac.new(token.encode(), f"flickcast:{nonce}".encode(), "sha256").hexdigest()
 
 
 class ToggleError(Exception):
@@ -248,12 +253,25 @@ class Handler(BaseHTTPRequestHandler):
             self._reply(200, True, message)
 
     def do_GET(self):
+        if self.path.startswith("/hello?nonce="):
+            self._prove(self.path.partition("=")[2])
+            return
         if not self._allowed():
             return
         if self.path == "/status":
             self._reply(200, True, "Listener is running.")
         else:
             self._reply(404, False, "Unknown address. Use /toggle, /start, /stop or /status.")
+
+    def _prove(self, nonce):
+        """Show the phone that this is its laptop. It sends the token only after that."""
+        if self.client_address[0] not in self.server.allowed_ips:
+            log.warning("Refused %s: not the phone", self.client_address[0])
+            self._reply(403, False, "Forbidden.", show_state=False)
+        elif not re.fullmatch(r"[0-9a-f]{16,64}", nonce):
+            self._reply(400, False, "Bad nonce.", show_state=False)
+        else:
+            self._reply(200, True, "Hello.", show_state=False, proof=proof(self.server.token, nonce))
 
     def _allowed(self):
         sender = self.client_address[0]
@@ -267,7 +285,7 @@ class Handler(BaseHTTPRequestHandler):
                 # its IP changed, so say so instead of failing silently.
                 message = (
                     f"This phone is now {sender}, but config.ini on the laptop says "
-                    f"{self.server.caster.adb.phone_ip}. Update phone_ip and restart the listener."
+                    f"{self.server.caster.adb.phone_ip}. Connect it by USB and run pair and install.ps1 again."
                 )
                 log.warning(message)
                 self._reply(403, False, message, show_state=False)
@@ -281,8 +299,8 @@ class Handler(BaseHTTPRequestHandler):
             return False
         return True
 
-    def _reply(self, status, ok, message, show_state=True):
-        body = {"ok": ok, "message": message}
+    def _reply(self, status, ok, message, show_state=True, **more):
+        body = {"ok": ok, "message": message, **more}
         if show_state:
             body["state"] = self.server.caster.state
         data = json.dumps(body).encode()
@@ -382,12 +400,47 @@ def cmd_pair(args):
         if not adb.wait_for_approval():
             raise
     print("Wireless adb works.")
-    code, output = adb.run("-s", ready[0], "push", str(Path(args.config).resolve()), PHONE_COPY, timeout=15)
-    if code == 0:
-        print("Copied config.ini to the phone's Download folder. In Termux, run: python flick.py setup")
-    else:
-        print(f"config.ini could not be copied to the phone: {output}")
+    send_to_app(adb, ready[0], load(args.config))
     print("You can unplug the cable.")
+
+
+def app_uri(what):
+    return "--uri", f"content://{APP}.setup/{what}"
+
+
+def send_to_app(adb, link, parser):
+    """Give the app the token and the addresses. They go through a pipe into the app, so the
+    token never appears in a command line or in a folder that other apps can read."""
+    _, installed = adb.run("-s", link, "shell", "pm", "path", APP, timeout=10)
+    if not installed.startswith("package:"):
+        raise AdbError(f"The flickCast app is not on the phone. Install it from {APP_DOWNLOAD} and run this again.")
+    token = require_token(parser)
+    pairing = {
+        "token": token, "laptop_ip": require_ip(parser, "laptop_ip"), "phone_ip": require_ip(parser, "phone_ip"),
+        "port": int(number(parser, "shared", "port", 8765)),
+    }
+    _, wrote = adb.run("-s", link, "shell", "content", "write", *app_uri("pairing"), send=json.dumps(pairing), timeout=20)
+    _, answer = adb.run("-s", link, "shell", "content", "read", *app_uri("status"), timeout=20)
+    # "content" reports success even when it fails, so only the app's own answer counts.
+    try:
+        status = json.loads(answer)
+    except ValueError:
+        raise AdbError(f"The app did not take the settings: {(wrote or answer or 'no answer')[:300]}") from None
+    if status.get("problem") or status.get("proof") != proof(token, "pairing"):
+        raise AdbError(f"The app did not take the settings: {status.get('problem') or 'it still has other ones'}")
+    adb.run("-s", link, "shell", "am", "start", "-n", f"{APP}/.MainActivity", timeout=10)
+    print("The app has its settings and is open on the phone. Allow what it asks for.")
+
+
+def cmd_phone_log(args):
+    """What the app saw and did, or the motion it recorded."""
+    adb = build_adb(load(args.config))
+    adb.ensure_connected()
+    what = "recordings" if args.recordings else "log"
+    code, output = adb.run("-s", adb.serial, "shell", "content", "read", *app_uri(what), timeout=60)
+    if code != 0 or "Error while accessing provider" in output:
+        raise AdbError(f"The app did not answer: {output[:300]}")
+    print(output)
 
 
 def cmd_displays(args):
@@ -496,9 +549,11 @@ def main():
     parser.add_argument("--config", default=str(DEFAULT_CONFIG), help="path to config.ini")
     commands = parser.add_subparsers(dest="command", required=True)
     for name, func in (("init", cmd_init), ("pair", cmd_pair), ("displays", cmd_displays),
-                       ("check", cmd_check), ("serve", cmd_serve)):
+                       ("check", cmd_check), ("phone-log", cmd_phone_log), ("serve", cmd_serve)):
         sub = commands.add_parser(name)
         sub.set_defaults(func=func)
+        if name == "phone-log":
+            sub.add_argument("--recordings", action="store_true", help="show the recorded motion instead")
         if name == "serve":
             sub.add_argument("--local-test", action="store_true",
                              help="only accept requests from this laptop, for testing with curl")

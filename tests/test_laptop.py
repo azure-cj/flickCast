@@ -27,7 +27,7 @@ SCREEN = displays.Display(0, "Laptop screen", "built-in", True, True, False, 0, 
 TV = displays.Display(1, "LG TV", "HDMI", False, False, False, 1366, 0, 1920, 1080)
 TITLE = f"flickCast test {os.getpid()}"  # so parallel runs ignore each other
 UP = {"usb": "", "tls": False, "connected": True, "listening": True, "authorized": True,
-      "wake": "Awake"}
+      "wake": "Awake", "app": True, "status": ""}
 
 
 class FakeAdb(Adb):
@@ -280,6 +280,7 @@ class FailureCase(ListenerCase):
 
 class PairCase(ListenerCase):
     def pair(self, wait=60, **phone):
+        phone.setdefault("status", json.dumps({"paired": True, "proof": listener.proof(TOKEN, "pairing")}))
         self.build({"usb": "device", "connected": False, "listening": False, **phone})
         config = self.dir / "config.ini"
         config.write_text(settings.EXAMPLE_CONFIG.read_text("utf8").replace("CHANGE_ME", TOKEN), "utf8")
@@ -307,6 +308,24 @@ class PairCase(ListenerCase):
         self.assertNotIn("asks again", out)
         self.assertEqual(self.saved["shared"]["phone_ip"], "192.0.2.50")
         self.assertEqual(self.saved["laptop"]["phone_serial"], "FAKEUSB123")
+        phone = json.loads(self.phone_file.read_text())
+        self.assertEqual(json.loads(phone["written"]), {
+            "token": TOKEN, "laptop_ip": self.saved["shared"]["laptop_ip"], "phone_ip": "192.0.2.50", "port": 8765,
+        })
+        self.assertTrue(phone["opened"].endswith("/.MainActivity"))
+        self.assertNotIn(TOKEN, out)
+
+    def test_pair_explains_when_the_app_is_missing(self):
+        with self.assertRaises(listener.AdbError) as ctx:
+            self.pair(app=False)
+        self.assertIn("Install it from https://", str(ctx.exception))
+
+    def test_pair_notices_when_the_app_did_not_take_the_settings(self):
+        for status, reason in (("", "Error while accessing"), (json.dumps({"problem": "too short"}), "too short"),
+                               (json.dumps({"paired": True, "proof": "old"}), "still has other ones")):
+            with self.subTest(status=status), self.assertRaises(listener.AdbError) as ctx:
+                self.pair(status=status)
+            self.assertIn(reason, str(ctx.exception))
 
     def test_pair_waits_when_the_phone_asks_again(self):
         out = self.pair(authorized=False, allowed_at=time.time() + 4)
@@ -350,6 +369,25 @@ class GateCase(ListenerCase):
         self.assertEqual(status, 403)
         self.assertIn("This phone is now 127.0.0.1", body["message"])
         self.assertFalse(self.player.is_running())
+
+    def test_proves_itself_without_the_token(self):
+        self.build()
+        nonce = "0123456789abcdef"
+        status, body = self.call(f"/hello?nonce={nonce}", "GET", token=None)
+        self.assertEqual((status, body["proof"]), (200, listener.proof(TOKEN, nonce)))
+        self.assertNotIn(TOKEN, json.dumps(body))
+        self.assertEqual(self.call("/hello?nonce=pairing", "GET", token=None)[0], 400)
+
+    def test_proves_itself_only_to_the_phone(self):
+        self.build(allowed=("192.0.2.50",))
+        status, body = self.call("/hello?nonce=0123456789abcdef", "GET", token=None)
+        self.assertEqual(status, 403)
+        self.assertNotIn("proof", body)
+
+    def test_proof_matches_the_one_in_the_app(self):
+        # LaptopTest.kt checks the same value.
+        self.assertEqual(listener.proof(TOKEN, "00ff"),
+                         "4a34f1a7cd315340ac59f69b2d04be45a52c04685e789b6d8f6425cfffd23437")
 
     def test_get_cannot_toggle(self):
         self.build()
@@ -399,12 +437,12 @@ class ConfigCase(unittest.TestCase):
             settings.require_token(parser)
 
     def test_edit_keeps_comments(self):
-        path = self.write("[shared]\n# note about token\ntoken = CHANGE_ME\nphone_ip =\nport = 1\n[laptop]\n[phone]\n[flick]\n")
+        path = self.write("[shared]\n# note about token\ntoken = CHANGE_ME\nphone_ip =\nport = 1\n[laptop]\n")
         settings.set_config_value(path, "token", r"a\1b%c")
         settings.set_config_value(path, "phone_ip", "10.0.0.2")
         self.assertEqual(
             path.read_text("utf-8"),
-            "[shared]\n# note about token\ntoken = a\\1b%c\nphone_ip = 10.0.0.2\nport = 1\n[laptop]\n[phone]\n[flick]\n",
+            "[shared]\n# note about token\ntoken = a\\1b%c\nphone_ip = 10.0.0.2\nport = 1\n[laptop]\n",
         )
         self.assertEqual(settings.read_config(path, "").get("shared", "token"), r"a\1b%c")
 

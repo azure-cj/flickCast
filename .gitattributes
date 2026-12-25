@@ -1,6 +1,6 @@
-# Termux needs Unix line endings. Using them everywhere keeps it simple.
-phone/** text eol=lf
+# Unix line endings everywhere keep it simple.
 config.example text eol=lf
 laptop/** text eol=lf
-shared/** text eol=lf
 tests/** text eol=lf
+android/** text eol=lf
+.github/** text eol=lf

@@ -1,0 +1,116 @@
+package io.github.azurecj.flickcast
+
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.util.Collections
+import javax.net.SocketFactory
+import kotlin.concurrent.thread
+
+class LaptopTest {
+    private val server = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+    private val pairing = Pairing("test-token-0123456789", "127.0.0.1", "192.0.2.50", server.localPort)
+    private val seen: MutableList<String> = Collections.synchronizedList(mutableListOf())
+
+    @After
+    fun close() = server.close()
+
+    /** Answers every request like the listener on the laptop does. */
+    private fun serve(token: String = pairing.token, answer: String = """{"ok": true, "message": "Now showing on LG TV."}""") {
+        thread(isDaemon = true) {
+            while (true) {
+                val socket = runCatching { server.accept() }.getOrNull() ?: break
+                socket.use {
+                    val lines = generateSequence(it.getInputStream().bufferedReader()::readLine).takeWhile(String::isNotEmpty).toList()
+                    seen += lines.joinToString("\n")
+                    val nonce = lines[0].substringAfter("nonce=", "").substringBefore(" ")
+                    val body = if (nonce.isEmpty()) answer
+                    else """{"ok": true, "proof": "${pairing.copy(token = token).proof(nonce)}"}"""
+                    it.getOutputStream().write("HTTP/1.0 200 OK\r\nContent-Length: ${body.length}\r\n\r\n$body".toByteArray())
+                }
+            }
+        }
+    }
+
+    private fun laptop(myAddress: String? = pairing.phoneIp) = Laptop(pairing, SocketFactory.getDefault(), myAddress)
+
+    @Test
+    fun `proves the laptop once, then toggles`() {
+        serve()
+        val laptop = laptop()
+        repeat(2) { assertEquals(Reply(true, "Now showing on LG TV."), laptop.toggle()) }
+        assertTrue(laptop.trusted)
+        assertEquals(listOf("GET /hello", "POST /toggle", "POST /toggle"), seen.map { it.substringBefore("?").substringBefore(" HTTP") })
+        assertFalse("the first request must not carry the token", pairing.token in seen[0])
+        assertTrue("Authorization: Bearer ${pairing.token}" in seen[1])
+    }
+
+    @Test
+    fun `never sends the token to another device`() {
+        serve(token = "some-other-token-123")
+        val reply = laptop().toggle()
+        assertFalse(reply.ok)
+        assertTrue(reply.message, "did not prove" in reply.message)
+        assertTrue(seen.none { pairing.token in it })
+        assertEquals(1, seen.size)
+    }
+
+    @Test
+    fun `passes on why the laptop refused`() {
+        serve(answer = """{"ok": false, "message": "The TV is not connected."}""")
+        assertEquals(Reply(false, "The TV is not connected."), laptop().toggle())
+    }
+
+    @Test
+    fun `explains a laptop without the listener`() {
+        server.close()
+        assertTrue(laptop().toggle().message.contains("flickCast is not running there"))
+        assertTrue(laptop("192.0.2.77").toggle().message.contains("changed from 192.0.2.50 to 192.0.2.77"))
+    }
+
+    @Test
+    fun `explains an answer that is not from flickCast`() {
+        thread(isDaemon = true) {
+            server.accept().use { it.getOutputStream().write("HTTP/1.0 200 OK\r\n\r\n<html>".toByteArray()) }
+        }
+        assertFalse(laptop().toggle().ok)
+    }
+
+    @Test
+    fun `the proof matches the one in listener_py`() {
+        // tests/test_laptop.py checks the same value.
+        assertEquals(PROOF, Pairing("test-token-0123456789", "", "", 1).proof("00ff"))
+    }
+
+    @Test
+    fun `pairing survives being saved and is checked`() {
+        val full = pairing.copy(gateway = "192.0.2.1")
+        assertEquals(full, Pairing.fromJson(full.toJson()))
+        assertNull(Pairing.fromJson(pairing.toJson()).gateway)
+        assertFalse(pairing.token in pairing.toString())
+        val bad = listOf(
+            "", "{}", pairing.copy(token = "short").toJson(), pairing.copy(laptopIp = "laptop.example").toJson(),
+            pairing.copy(phoneIp = "1.2.3").toJson(), pairing.copy(port = 0).toJson(),
+        )
+        for (text in bad) assertThrows(text, IllegalArgumentException::class.java) { Pairing.fromJson(text) }
+    }
+
+    @Test
+    fun `knows which addresses share a network`() {
+        assertTrue(sameSubnet("192.168.1.20", "192.168.1.10", 24))
+        assertFalse(sameSubnet("192.168.1.20", "192.168.2.10", 24))
+        assertTrue(sameSubnet("192.168.1.20", "192.168.2.10", 16))
+        assertFalse(sameSubnet("192.168.1.20", "not an address", 24))
+        assertNull(ipv4("1.2.3.256"))
+    }
+
+    private companion object {
+        const val PROOF = "4a34f1a7cd315340ac59f69b2d04be45a52c04685e789b6d8f6425cfffd23437"
+    }
+}

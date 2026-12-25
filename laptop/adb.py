@@ -25,16 +25,19 @@ class Adb:
         self.waiting_for_approval = False
         self.serial = f"{phone_ip}:{port}"
 
-    def run(self, *args, timeout=5):
+    def run(self, *args, timeout=5, send=""):
         """Run adb and return (exit code, output). Exit code None means it timed out.
+        "send" is text for the command to read.
 
         Output goes to a temp file, not a pipe: the first adb command starts a
         background server that would inherit the pipe and keep it open forever.
         """
-        with tempfile.TemporaryFile() as out:
+        with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as given:
+            given.write(send.encode())
+            given.seek(0)
             proc = subprocess.Popen(
                 self.command + list(args),
-                stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
+                stdin=given, stdout=out, stderr=subprocess.STDOUT,
                 creationflags=NO_WINDOW,
             )
             try:

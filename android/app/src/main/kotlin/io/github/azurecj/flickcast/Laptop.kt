@@ -1,0 +1,161 @@
+package io.github.azurecj.flickcast
+
+import org.json.JSONException
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.io.InputStream
+import java.net.InetSocketAddress
+import java.security.MessageDigest
+import java.security.SecureRandom
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
+import javax.net.SocketFactory
+
+/** What "listener.py pair" sends to the phone. */
+data class Pairing(
+    val token: String,
+    val laptopIp: String,
+    val phoneIp: String,
+    val port: Int,
+    /** The router of the network where the laptop first proved itself. */
+    val gateway: String? = null,
+) {
+    fun toJson(): String = JSONObject()
+        .put("token", token).put("laptop_ip", laptopIp).put("phone_ip", phoneIp).put("port", port)
+        .put("gateway", gateway).toString()
+
+    /** Shows that both sides know the token, without sending it. */
+    fun proof(nonce: String): String {
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(token.toByteArray(), "HmacSHA256"))
+        return mac.doFinal("flickcast:$nonce".toByteArray()).toHex()
+    }
+
+    /** Without the token, so that it can't end up in a log. */
+    override fun toString() = "Pairing($laptopIp:$port, $phoneIp)"
+
+    companion object {
+        /** Throws IllegalArgumentException with a message for the user. */
+        fun fromJson(text: String): Pairing {
+            val json = try {
+                JSONObject(text)
+            } catch (err: JSONException) {
+                throw IllegalArgumentException("The settings from the laptop can't be read.", err)
+            }
+            val pairing = Pairing(
+                token = json.optString("token"),
+                laptopIp = json.optString("laptop_ip"),
+                phoneIp = json.optString("phone_ip"),
+                port = json.optInt("port"),
+                gateway = json.optString("gateway").ifEmpty { null },
+            )
+            require(pairing.token.length >= 16) { "The token from the laptop is too short." }
+            for (ip in listOf(pairing.laptopIp, pairing.phoneIp)) {
+                requireNotNull(ipv4(ip)) { "The laptop sent something that is not an IP address: '$ip'" }
+            }
+            require(pairing.port in 1..65535) { "The laptop sent port ${pairing.port}." }
+            return pairing
+        }
+    }
+}
+
+data class Reply(val ok: Boolean, val message: String)
+
+fun ByteArray.toHex() = joinToString("") { "%02x".format(it) }
+
+/** An IPv4 address as a number, or null if the text isn't one. */
+fun ipv4(text: String): Int? {
+    val parts = text.split(".").map { p -> p.toIntOrNull()?.takeIf { it in 0..255 && p.length <= 3 } }
+    if (parts.size != 4 || null in parts) return null
+    return parts.fold(0) { all, part -> (all shl 8) or part!! }
+}
+
+/** Whether two addresses are on the same local network. */
+fun sameSubnet(a: String, b: String, prefixLength: Int): Boolean {
+    val first = ipv4(a) ?: return false
+    val second = ipv4(b) ?: return false
+    return prefixLength in 1..32 && (first xor second) ushr (32 - prefixLength) == 0
+}
+
+/**
+ * Asks the listener on the laptop to start or stop the mirror. Plain sockets instead of an HTTP
+ * library, because those may quietly send a request again, and a second toggle undoes the first.
+ */
+class Laptop(
+    private val pairing: Pairing,
+    private val sockets: SocketFactory,
+    private val myAddress: String?,
+) {
+    /** True once the laptop has shown that it knows the token. Until then it isn't sent. */
+    @Volatile
+    var trusted = false
+        private set
+
+    fun toggle(): Reply = try {
+        if (!trusted && !provesItself()) {
+            Reply(false, addressChanged() ?: "The device at ${pairing.laptopIp} did not prove that it is your laptop.")
+        } else {
+            val answer = request("POST", "/toggle", withToken = true)
+            Reply(answer.optBoolean("ok"), answer.optString("message").ifEmpty { "The laptop gave no reason." })
+        }
+    } catch (err: IOException) {
+        Reply(false, explain(err))
+    } catch (err: JSONException) {
+        Reply(false, "The laptop at ${pairing.laptopIp} sent an answer that makes no sense.")
+    }
+
+    private fun provesItself(): Boolean {
+        val nonce = ByteArray(16).also { SecureRandom().nextBytes(it) }.toHex()
+        val answer = request("GET", "/hello?nonce=$nonce", withToken = false)
+        trusted = MessageDigest.isEqual(answer.optString("proof").toByteArray(), pairing.proof(nonce).toByteArray())
+        return trusted
+    }
+
+    private fun request(method: String, path: String, withToken: Boolean): JSONObject {
+        sockets.createSocket().use { socket ->
+            socket.connect(InetSocketAddress(pairing.laptopIp, pairing.port), CONNECT_MS)
+            socket.soTimeout = ANSWER_MS
+            val head = buildString {
+                append("$method $path HTTP/1.0\r\nHost: ${pairing.laptopIp}\r\nContent-Length: 0\r\n")
+                if (withToken) append("Authorization: Bearer ${pairing.token}\r\n")
+                append("\r\n")
+            }
+            socket.getOutputStream().apply { write(head.toByteArray()) }.flush()
+            val answer = socket.getInputStream().readSome(MAX_ANSWER).decodeToString()
+            return JSONObject(answer.substringAfter("\r\n\r\n"))
+        }
+    }
+
+    private fun explain(err: IOException): String = addressChanged()
+        ?: if (err.message.orEmpty().contains("refused", ignoreCase = true)) {
+            "The laptop is on, but flickCast is not running there."
+        } else {
+            "No answer from the laptop at ${pairing.laptopIp}. Is it awake?"
+        }
+
+    /** The laptop's firewall only lets the paired address in, so it may never see the request. */
+    private fun addressChanged(): String? {
+        if (myAddress == null || myAddress == pairing.phoneIp) return null
+        return "This phone's address changed from ${pairing.phoneIp} to $myAddress. Pair it with the laptop again."
+    }
+
+    private fun InputStream.readSome(limit: Int): ByteArray {
+        val all = ByteArrayOutputStream()
+        val part = ByteArray(4096)
+        while (all.size() < limit) {
+            val count = read(part)
+            if (count < 0) break
+            all.write(part, 0, count)
+        }
+        return all.toByteArray()
+    }
+
+    private companion object {
+        const val CONNECT_MS = 4_000
+
+        /** The laptop may need a while to reconnect to the phone first. */
+        const val ANSWER_MS = 30_000
+        const val MAX_ANSWER = 64 * 1024
+    }
+}

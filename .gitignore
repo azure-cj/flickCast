@@ -1,5 +1,11 @@
 # Holds your token and addresses.
 config.ini
 logs/
-recordings/
 __pycache__/
+
+# Android
+android/.gradle/
+android/**/build/
+android/local.properties
+*.apk
+*.p12

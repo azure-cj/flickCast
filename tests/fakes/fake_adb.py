@@ -57,8 +57,17 @@ if serial and "FAKEUSB123" not in serial and not phone["connected"]:
     finish(f"error: device '{serial}' not found", 1)
 if command == "get-state":
     finish("device")
-if command == "push":
-    finish("1 file pushed")
+if command == "shell" and args[1:3] == ["pm", "path"]:
+    finish(f"package:/data/app/{args[3]}/base.apk" if phone["app"] else "", 0 if phone["app"] else 1)
+if command == "shell" and args[1] == "am":
+    phone["opened"] = args[-1]
+    finish("Starting: Intent")
+if command == "shell" and args[1:3] == ["content", "write"]:
+    phone["written"] = sys.stdin.read()
+    finish("")
+if command == "shell" and args[1:3] == ["content", "read"]:
+    # The real command also exits 0 after an error.
+    finish(phone["status"] or "Error while accessing provider:setup")
 if command == "shell" and args[1].startswith("ip "):
     finish("    inet 192.0.2.50/24 brd 192.0.2.255 scope global wlan0")
 if command == "shell":

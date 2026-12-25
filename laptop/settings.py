@@ -1,4 +1,4 @@
-"""Reading and editing config.ini. Used on both the laptop and the phone."""
+"""Reading and editing config.ini."""
 
 import configparser
 import ipaddress
@@ -24,7 +24,7 @@ def read_config(path, how_to_create):
         parser.read(path, encoding="utf-8-sig")
     except (configparser.Error, UnicodeDecodeError) as err:
         raise ConfigError(f"{path} is not valid: {err}") from err
-    for section in ("shared", "laptop", "phone", "flick"):
+    for section in ("shared", "laptop"):
         if not parser.has_section(section):
             raise ConfigError(f"{path} has no [{section}] section. Compare it with config.example.")
     return parser
