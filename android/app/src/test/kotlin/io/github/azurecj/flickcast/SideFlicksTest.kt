@@ -88,6 +88,9 @@ class SideFlicksTest {
     }
 
     @Test
+    fun `catches a strong flick back the other way at once`() = assertCaught(0.9, make = ::strongFlickEachWay)
+
+    @Test
     fun `catches three flicks in a row`() = assertCaught(0.95, make = ::flickThreeTimes)
 
     @Test
@@ -141,6 +144,7 @@ class SideFlicksTest {
     fun `a forward flick is not one to a side`() {
         assertNone("forward flick", make = ::flick)
         assertNone("strong forward flick", make = ::strongForwardFlick)
+        assertNone("with the phone nearly flat", make = ::forwardFromNearlyFlat)
     }
 
     @Test
@@ -357,6 +361,31 @@ private fun strongFlicks(rng: Random, every: Double): Motion {
     return Motion(simulate(rng, tilt, pulses, start + 1.2, every), List(4) { side }, end)
 }
 
+/** One window too far, and back. The second swing starts where the first flick ended, and the hand comes back fast. */
+private fun strongFlickEachWay(rng: Random, every: Double): Motion {
+    val side = rng.side()
+    val tilt = rng.between(30.0, 80.0)
+    val mix = rng.between(-15.0, 15.0)
+    val pulses = mutableListOf<Pulse>()
+    var start = 1.2
+    fun move(way: Int, angle: Double, duration: Double) {
+        pulses += sideways(start, duration, way, mix, bell(angle, duration))
+        start += duration
+    }
+    fun slowly(way: Int, angle: Double) = move(way, angle, bell(angle, 1.0) / rng.between(3.5, 5.0))
+    slowly(-side.sign, rng.between(40.0, 80.0))
+    move(side.sign, rng.between(75.0, 120.0), rng.between(0.1, 0.14))
+    start += rng.between(0.1, 0.3)
+    slowly(side.sign, rng.between(30.0, 70.0))
+    move(-side.sign, rng.between(75.0, 120.0), rng.between(0.1, 0.14))
+    val end = start
+    start += rng.between(0.05, 0.2)
+    val back = rng.between(40.0, 80.0)
+    move(side.sign, back, bell(back, 1.0) / rng.between(6.0, 10.0))
+    val other = if (side == Side.LEFT) Side.RIGHT else Side.LEFT
+    return Motion(simulate(rng, tilt, pulses, start + 1.2, every), listOf(side, other), end)
+}
+
 /** The forearm twists far, after a clear pull back. */
 private fun farTwist(rng: Random, every: Double): Motion {
     val side = rng.side()
@@ -506,6 +535,18 @@ private fun gesturing(rng: Random, every: Double): List<Sample> {
 
 /** As fast and as far as real ones, with sideways wobble that is not quite in step. */
 private fun strongForwardFlick(rng: Random, every: Double): List<Sample> {
+    val pulses = strongForward(rng, 1.2)
+    return simulate(rng, rng.between(40.0, 80.0), pulses, 2.9, every)
+}
+
+/** The same, but the phone leans to a long edge at least as much as to the user. */
+private fun forwardFromNearlyFlat(rng: Random, every: Double): List<Sample> {
+    val lean = Pulse(0.2, 0.8, 0.0, rng.side().sign * bell(rng.between(5.0, 17.0), 0.8), 0.0)
+    val pulses = strongForward(rng, 3.0)
+    return simulate(rng, rng.between(2.0, 10.0), listOf(lean) + pulses, 4.7, every)
+}
+
+private fun strongForward(rng: Random, start: Double): List<Pulse> {
     val angle = rng.between(85.0, 112.0)
     val peak = rng.between(12.9, 21.8)
     val duration = bell(angle, 1.0) / peak
@@ -515,17 +556,16 @@ private fun strongForwardFlick(rng: Random, every: Double): List<Sample> {
     val gap = rng.between(0.02, 0.3)
     val back = rng.between(0.2, 0.4)
     val backPeak = bell(angle * rng.between(0.7, 1.0), back)
-    val pulses = listOf(
-        Pulse(1.0, 0.2, rng.between(0.0, 4.0), 0.0, 0.0),
-        Pulse(1.2, duration, -peak, 0.0, 0.0),
-        Pulse(1.2 + off, duration, 0.0, y, z),
-        Pulse(1.2 + duration + gap, back, backPeak, 0.0, 0.0),
+    return listOf(
+        Pulse(start - 0.2, 0.2, rng.between(0.0, 4.0), 0.0, 0.0),
+        Pulse(start, duration, -peak, 0.0, 0.0),
+        Pulse(start + off, duration, 0.0, y, z),
+        Pulse(start + duration + gap, back, backPeak, 0.0, 0.0),
         Pulse(
-            1.2 + duration + gap + off, back,
+            start + duration + gap + off, back,
             0.0, rng.between(-0.3, 0.3) * backPeak, rng.between(-0.3, 0.3) * backPeak,
         ),
     )
-    return simulate(rng, rng.between(40.0, 80.0), pulses, 2.9, every)
 }
 
 /** The everyday movements of Motion.kt with more turning to a side, and some new ones. */

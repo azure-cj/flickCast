@@ -37,6 +37,7 @@ class SideFlicks {
 
     /** The fastest it moved on the way there. */
     private var outPeak = 0.0
+    private var lastTurn: Turn? = null
     private var movedAt = Double.NEGATIVE_INFINITY
     private var turn: Turn? = null
     private var pending: Turn? = null
@@ -114,6 +115,7 @@ class SideFlicks {
                 current.end = sample.t
                 current.snap = current.angle > LANDSCAPE && current.seconds <= SNAP
                 done = current
+                lastTurn = current
                 turn = null
             }
         }
@@ -132,11 +134,16 @@ class SideFlicks {
             }
         }
         if (side != null && turn == null) {
-            turn = Turn(side, (moved - out) * side.sign, outPeak).apply { add(was, speed, rotation, step) }
+            // A swing after a flick may start where the flick ended. Then only the swing's own speed counts.
+            val swing = lastTurn
+            val swung = swing != null && swing.side != side && swing.angle >= MIN_ANGLE
+            turn = Turn(side, (moved - out) * side.sign, if (swung) swing.peak else outPeak)
+                .apply { add(was, speed, rotation, step) }
         }
         if (flick != null) flick.back = max(0.0, flick.back - moved * flick.side.sign)
 
-        if (done != null && done.tookSwing) blockedUntil = Double.NEGATIVE_INFINITY // no one shakes like that
+        // Several flicks in a row can look like shaking, but shaking has no slow, wide swings in it.
+        if (done != null && done.tookSwing && done.angle > WIDE) blockedUntil = Double.NEGATIVE_INFINITY
         if (sample.t < blockedUntil) {
             if (side != null) blockedUntil = sample.t + SHAKE_PAUSE
             return null
@@ -177,6 +184,7 @@ class SideFlicks {
         out = 0.0
         movedAt = Double.NEGATIVE_INFINITY
         turn = null
+        lastTurn = null
         pending = null
         blockedUntil = Double.NEGATIVE_INFINITY
         lastReason = ""
@@ -187,7 +195,7 @@ class SideFlicks {
     private fun leftward(gyro: Vec): Double {
         val tip = gyro.z
         val twist = when {
-            abs(gravity.y) >= abs(gravity.x) -> -gyro.y
+            abs(gravity.x) < max(abs(gravity.y), SIDEWAYS) -> -gyro.y
             gravity.x > 0 -> -gyro.x
             else -> gyro.x
         }
@@ -250,6 +258,15 @@ class SideFlicks {
 
         /** This many times faster than the hand went out is a flick after taking a swing. */
         const val TAKING_A_SWING = 2.5
+
+        /** Only a swing and a flick this many degrees wide end the pause for shaking. */
+        const val WIDE = 60.0
+
+        /**
+         * With less than this on its long edge, m/s², the phone is not in landscape but nearly flat. If
+         * the wrong edge were taken for the top, flicking forward would look like a flick to a side.
+         */
+        const val SIDEWAYS = 3.5
 
         /** Below this rotation, and this far from plain gravity, the readings tell how it is held. */
         const val STILL = 1.5
