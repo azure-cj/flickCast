@@ -10,9 +10,9 @@ with open(path) as f:
     phone = json.load(f)
 args = sys.argv[1:]
 serial = None
-if time.time() > phone.get("allowed_at", float("inf")):  # the user taps Allow
-    phone["authorized"] = True
-    phone["connected"] = phone["connected"] or phone.get("asked", False)
+if time.time() > phone.get("asked_at", float("inf")) + phone.get("allowed_after", float("inf")):  # the user taps Allow
+    phone["authorized"] = phone["connected"] = True
+    del phone["asked_at"]
 if args[0] == "-s":
     serial, args = args[1], args[2:]
 
@@ -51,7 +51,7 @@ if command == "connect":
         time.sleep(30)
     if not phone["authorized"]:
         # The real adb also exits 0 here.
-        phone["asked"] = True
+        phone.setdefault("asked_at", time.time())
         finish(f"failed to authenticate to {args[1]}")
     phone["connected"] = True
     finish(f"connected to {args[1]}")

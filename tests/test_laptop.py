@@ -341,7 +341,7 @@ class PairCase(ListenerCase):
             self.assertIn(reason, str(ctx.exception))
 
     def test_pair_waits_when_the_phone_asks_again(self):
-        out = self.pair(authorized=False, allowed_at=time.time() + 4)
+        out = self.pair(authorized=False, allowed_after=2)
         self.assertIn("The phone asks again.", out)
         self.assertIn("Wireless adb works.", out)
 
