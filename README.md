@@ -124,7 +124,7 @@ When a flick fails, the phone shows why, and its notification has the full text.
 | The same message after every screen lock | Some phones close adb when locked. In Developer options, set **Default USB configuration** to **No data transfer**. If that doesn't help, pair **Wireless debugging** as below, and turn it on when needed. |
 | "No answer from the laptop" | Wake the laptop and check that it is on the same Wi-Fi. If it is, run `install.ps1` again to restart the listener. |
 | "Waiting for Wi-Fi" while you are on it | The router or its addresses changed. Plug the phone in, then run `pair` and `install.ps1` again. |
-| "This phone's address changed" | Plug the phone in, then run `pair` and `install.ps1` again. To stop this happening, reserve the address in the router. |
+| "This phone's address changed" | Turn the phone's Wi-Fi off and on, which can bring the old address back. If it doesn't, plug the phone in, then run `pair` and `install.ps1` again. To stop this happening, reserve the address in the router. |
 | Flicks stop working after a while | Android closed the app. Allow the battery and auto-start requests in the app, and lock flickCast in the list of recent apps. On Infinix and Tecno, the auto-start list is in **Phone Master**. |
 | "The TV is not connected" | This appears with `screen = tv`. Turn the TV on, pick the right HDMI input, and set Win+P to Extend. |
 | The sound comes from the laptop, not the TV | Choose the TV as the output device in Windows sound settings. |

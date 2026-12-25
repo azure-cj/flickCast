@@ -30,8 +30,16 @@ data class Home(val network: Network, val myAddress: String, val gateway: String
 /** Something the detector saw, or what the laptop answered. */
 data class Event(val at: Long, val text: String, val good: Boolean)
 
-/** The connection page's test: whether the laptop [answered], and what is wrong, if anything. */
-data class Check(val running: Boolean = false, val answered: Boolean = false, val problem: String? = null)
+/**
+ * The connection page's test: whether the laptop [answered], and what is wrong, if anything.
+ * [waiting]: nothing is, the phone has just been paired and flickCast still has to start there.
+ */
+data class Check(
+    val running: Boolean = false,
+    val answered: Boolean = false,
+    val problem: String? = null,
+    val waiting: Boolean = false,
+)
 
 /** Progress of a recording. Cue 0 is the wait before the first one. */
 data class Cue(val number: Int, val total: Int, val now: Boolean = false, val secondsLeft: Int = 0)

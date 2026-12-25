@@ -98,8 +98,6 @@ private fun Checks(state: State, app: App, requests: Requests, onDone: () -> Uni
     val testing = here && check?.running != false // without one yet, it starts right away
     val answered = !testing && check?.answered == true
     val works = answered && check.problem == null
-    // The router is saved when the laptop first answers after pairing.
-    val neverAnswered = state.pairing?.gateway == null
     ActionGroup {
         CheckRow(
             "Wi-Fi",
@@ -114,14 +112,14 @@ private fun Checks(state: State, app: App, requests: Requests, onDone: () -> Uni
                 !here -> "Needs the Wi-Fi first"
                 testing -> "Asking it"
                 answered -> "Answers at ${state.pairing?.laptopIp}"
-                neverAnswered -> "Waiting for step 4 below. ${check?.problem.orEmpty()}"
+                check?.waiting == true -> "Waiting for step 4 below. ${check?.problem.orEmpty()}"
                 else -> check?.problem.orEmpty()
             },
             when {
                 !here -> Outcome.UNKNOWN
                 testing -> Outcome.TESTING
                 answered -> Outcome.WORKS
-                neverAnswered -> Outcome.TESTING
+                check?.waiting == true -> Outcome.TESTING
                 else -> Outcome.FAILS
             },
         )

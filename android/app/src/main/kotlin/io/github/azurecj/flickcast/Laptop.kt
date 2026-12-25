@@ -60,8 +60,8 @@ data class Pairing(
     }
 }
 
-/** [sharing] is null when the laptop did not say. */
-data class Reply(val ok: Boolean, val message: String, val sharing: Boolean? = null)
+/** [sharing] is null when the laptop did not say. [onPhone]: the reason is here, not on the laptop. */
+data class Reply(val ok: Boolean, val message: String, val sharing: Boolean? = null, val onPhone: Boolean = false)
 
 /** What the phone can ask of the laptop. Windows are the ones Alt+Tab shows. */
 enum class Ask(val method: String, val path: String) {
@@ -108,7 +108,11 @@ class Laptop(
 
     fun send(ask: Ask): Reply = try {
         if (!trusted && !provesItself()) {
-            Reply(false, addressChanged() ?: "The device at ${pairing.laptopIp} did not prove that it is your laptop. If it is, run install.ps1 there again.")
+            Reply(
+                false,
+                addressChanged() ?: "The device at ${pairing.laptopIp} did not prove that it is your laptop. If it is, run install.ps1 there again.",
+                onPhone = addressChanged() != null,
+            )
         } else {
             val answer = request(ask.method, ask.path, withToken = true)
             Reply(
@@ -122,7 +126,7 @@ class Laptop(
             )
         }
     } catch (err: IOException) {
-        Reply(false, explain(err))
+        Reply(false, explain(err), onPhone = addressChanged() != null || isBlocked(err))
     } catch (err: JSONException) {
         Reply(false, "The laptop at ${pairing.laptopIp} sent an answer that makes no sense.")
     }
@@ -149,10 +153,12 @@ class Laptop(
         }
     }
 
+    private fun isBlocked(err: IOException) = "EPERM" in err.message.orEmpty()
+
     private fun explain(err: IOException): String {
         val reason = err.message.orEmpty()
         return addressChanged() ?: when {
-            "EPERM" in reason -> "A VPN on this phone blocks the way to the laptop. Turn it off, or exclude flickCast in the VPN app."
+            isBlocked(err) -> "A VPN on this phone blocks the way to the laptop. Turn it off, or exclude flickCast in the VPN app."
             "refused" in reason.lowercase() -> "The laptop is on, but flickCast is not running there."
             // Windows doesn't refuse connections, so a listener that isn't running looks the same.
             else -> "No answer from the laptop at ${pairing.laptopIp}. Is it awake, and is flickCast running there?"
@@ -162,7 +168,7 @@ class Laptop(
     /** The laptop's firewall only lets the paired address in, so it may never see the request. */
     private fun addressChanged(): String? {
         if (myAddress == null || myAddress == pairing.phoneIp) return null
-        return "This phone's address changed from ${pairing.phoneIp} to $myAddress. Pair it with the laptop again."
+        return "This phone's address changed from ${pairing.phoneIp} to $myAddress. Turn Wi-Fi off and on. If that doesn't help, pair it with the laptop again."
     }
 
     private fun InputStream.readSome(limit: Int): ByteArray {

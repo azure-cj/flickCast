@@ -89,8 +89,12 @@ class LaptopTest {
     @Test
     fun `explains a laptop without the listener`() {
         server.close()
-        assertTrue(laptop().send(Ask.TOGGLE).message.contains("flickCast is not running there"))
-        assertTrue(laptop("192.0.2.77").send(Ask.TOGGLE).message.contains("changed from 192.0.2.50 to 192.0.2.77"))
+        val off = laptop().send(Ask.TOGGLE)
+        assertTrue(off.message, "flickCast is not running there" in off.message)
+        assertFalse("starting it on the laptop helps", off.onPhone)
+        val moved = laptop("192.0.2.77").send(Ask.TOGGLE)
+        assertTrue(moved.message, "changed from 192.0.2.50 to 192.0.2.77" in moved.message)
+        assertTrue("nothing on the laptop helps", moved.onPhone)
     }
 
     @Test
@@ -103,7 +107,9 @@ class LaptopTest {
             override fun createSocket(host: InetAddress, port: Int) = createSocket()
             override fun createSocket(host: InetAddress, port: Int, from: InetAddress, fromPort: Int) = createSocket()
         }
-        assertTrue("VPN" in Laptop(pairing, blocked, pairing.phoneIp).send(Ask.TOGGLE).message)
+        val reply = Laptop(pairing, blocked, pairing.phoneIp).send(Ask.TOGGLE)
+        assertTrue(reply.message, "VPN" in reply.message)
+        assertTrue(reply.onPhone)
     }
 
     @Test

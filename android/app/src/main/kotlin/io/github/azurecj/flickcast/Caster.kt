@@ -51,7 +51,11 @@ class Caster(private val app: App) {
             val reply = send(ask, pairing, home)
             app.note("${reply.message} (${((SystemClock.elapsedRealtime() - began) / 1000.0).show(1)} s)")
             readyAt = SystemClock.elapsedRealtime() + COOLDOWN_MS
-            app.state.update { it.copy(sending = false) }
+            app.state.update {
+                // On the connection page this tells more than the test did. Stopping tells nothing.
+                val tells = it.check?.running == false && (!reply.ok || reply.sharing == true)
+                it.copy(sending = false, check = if (tells) reply.toCheck(pairing) else it.check)
+            }
             finish(reply, byFlick)
         }
     }
@@ -88,11 +92,16 @@ class Caster(private val app: App) {
         checking = app.scope.launch {
             val reply = send(Ask.CHECK, pairing, home)
             app.note("Connection check: ${reply.message}")
-            app.state.update {
-                it.copy(check = Check(answered = reply.sharing != null, problem = reply.message.takeIf { !reply.ok }))
-            }
+            app.state.update { it.copy(check = reply.toCheck(pairing)) }
         }
     }
+
+    private fun Reply.toCheck(pairing: Pairing) = Check(
+        answered = sharing != null,
+        problem = message.takeIf { !ok },
+        // The router is saved when the laptop first answers after pairing.
+        waiting = pairing.gateway == null && sharing == null && !onPhone,
+    )
 
     fun forgetCheck() {
         checking?.cancel()
