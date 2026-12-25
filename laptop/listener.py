@@ -23,6 +23,7 @@ import socketserver
 import sys
 import threading
 import time
+from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -152,6 +153,18 @@ class Caster:
             raise ToggleError(502, str(err)) from err
         return "Next window." if forward else "Previous window."
 
+    def check(self, from_phone):
+        """Try everything that a start needs, without showing anything."""
+        try:
+            displays.pick_screen(self.find_displays(), self.screen)
+            with self._adb_lock:
+                # Reconnecting would end an open mirror, and that one already shows that adb works.
+                if not self.player.is_running():
+                    self.adb.ensure_connected(phone_is_here=from_phone)
+        except (displays.DisplayError, AdbError) as err:
+            raise ToggleError(502, str(err)) from err
+        return "The laptop can show this phone."
+
     def _start(self, from_phone):
         began = time.monotonic()
         try:
@@ -245,7 +258,7 @@ class Caster:
 # --- HTTP -------------------------------------------------------------------
 
 
-UNKNOWN_ADDRESS = "Unknown address. Use /toggle, /start, /stop, /next, /previous or /status."
+UNKNOWN_ADDRESS = "Unknown address. Use /toggle, /start, /stop, /next, /previous, /status or /check."
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -254,18 +267,25 @@ class Handler(BaseHTTPRequestHandler):
     timeout = 5  # drop clients that connect and send nothing
 
     def do_POST(self):
+        caster = self.server.caster
+        actions = {name: partial(caster.handle, name, self._from_phone()) for name in ("toggle", "start", "stop")}
+        actions["next"] = partial(caster.move, forward=True)
+        actions["previous"] = partial(caster.move, forward=False)
+        self._do(actions)
+
+    def _from_phone(self):
+        return self.client_address[0] == self.server.caster.adb.phone_ip
+
+    def _do(self, actions):
+        """Do what the address asks for, and tell the phone how it went."""
         if not self._allowed():
             return
         action = self.path[1:]
-        caster = self.server.caster
+        if action not in actions:
+            self._reply(404, False, UNKNOWN_ADDRESS)
+            return
         try:
-            if action in ("toggle", "start", "stop"):
-                message = caster.handle(action, self.client_address[0] == caster.adb.phone_ip)
-            elif action in ("next", "previous"):
-                message = caster.move(forward=action == "next")
-            else:
-                self._reply(404, False, UNKNOWN_ADDRESS)
-                return
+            message = actions[action]()
         except ToggleError as err:
             log.warning("%s: %s", action, err)
             self._reply(err.status, False, str(err))
@@ -280,12 +300,11 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.startswith("/hello?nonce="):
             self._prove(self.path.partition("=")[2])
             return
-        if not self._allowed():
+        if self.path == "/status":  # asked every few seconds, so this one isn't logged
+            if self._allowed():
+                self._reply(200, True, "Listener is running.")
             return
-        if self.path == "/status":
-            self._reply(200, True, "Listener is running.")
-        else:
-            self._reply(404, False, UNKNOWN_ADDRESS)
+        self._do({"check": partial(self.server.caster.check, self._from_phone())})
 
     def _prove(self, nonce):
         """Show the phone that this is its laptop. It sends the token only after that."""

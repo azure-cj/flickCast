@@ -71,6 +71,9 @@ enum class Ask(val method: String, val path: String) {
     NEXT_WINDOW("POST", "/next"),
     PREVIOUS_WINDOW("POST", "/previous"),
     STATUS("GET", "/status"),
+
+    /** Whether it could show the phone now. */
+    CHECK("GET", "/check"),
 }
 
 fun ByteArray.toHex() = joinToString("") { "%02x".format(it) }

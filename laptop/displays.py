@@ -174,7 +174,7 @@ def _active_paths():
         if err != ERROR_INSUFFICIENT_BUFFER:
             break
     if err == ERROR_ACCESS_DENIED:
-        raise DisplayError("The laptop is locked. Unlock it, then flick again.")
+        raise DisplayError("The laptop is locked. Unlock it, then try again.")
     raise DisplayError(f"Windows could not read the display layout (error {err}).")
 
 

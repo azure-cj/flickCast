@@ -54,6 +54,8 @@ On the phone, tick **Always allow from this computer** first, then tap **Allow**
 
 `pair` turns on wireless adb, saves the phone's address, and gives the app the laptop's address and the token. The app then opens on the phone. Allow what it asks for, or Android will close it after a while.
 
+Before pairing, the app shows these steps too.
+
 ### 4. Start the listener
 
 ```powershell
@@ -62,7 +64,7 @@ powershell -ExecutionPolicy Bypass -File laptop\install.ps1
 
 This starts the listener now and at every login, without a window. It also adds a firewall rule that lets only the phone in, which is why Windows asks for permission. Undo both with `-Remove`.
 
-In the app, tap **Start** to try the whole chain, and **Stop** to end it. Then try a flick: hold the phone upright, facing you, and tip its top edge sharply away from you.
+The app's **Connection** page then tests everything without showing the phone. Tap **Start** to try the whole chain, and **Stop** to end it. Then try a flick: hold the phone upright, facing you, and tip its top edge sharply away from you.
 
 ## Switching windows
 
@@ -106,7 +108,9 @@ The laptop's settings are in `config.ini`, and [`config.example`](config.example
 
 ## When something goes wrong
 
-This tests the screen, scrcpy and the connection to the phone, and says what to fix:
+Tap **Connection** in the app. It tests the Wi-Fi, the laptop, and whether the laptop can show the phone, says what is wrong, and has the steps for setting it up again.
+
+On the laptop, this tests the screen, scrcpy and the connection to the phone, but not whether the listener is running:
 
 ```powershell
 python laptop\listener.py check
@@ -150,7 +154,7 @@ curl.exe -X POST -H "Authorization: Bearer YOUR_TOKEN" http://127.0.0.1:8765/tog
 
 Afterwards, press Ctrl+C in the first window and run `Start-ScheduledTask flickCast`.
 
-`/start`, `/stop`, `/next`, `/previous` and `GET /status` work the same way. `python tests\run_all.py` runs the automated tests. They need Windows, but no phone or TV. GitHub builds and tests the app on every push.
+`/start`, `/stop`, `/next`, `/previous`, `GET /status` and `GET /check` work the same way. `python tests\run_all.py` runs the automated tests. They need Windows, but no phone or TV. GitHub builds and tests the app on every push.
 
 ## Security
 

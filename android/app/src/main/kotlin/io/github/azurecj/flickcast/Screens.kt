@@ -1,5 +1,6 @@
 package io.github.azurecj.flickcast
 
+import android.provider.Settings
 import android.text.format.DateFormat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
@@ -36,11 +37,11 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -68,7 +69,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -82,7 +82,8 @@ class Requests(
     val notifications: () -> Unit,
     val background: () -> Unit,
     val autoStart: () -> Unit,
-    val wifi: () -> Unit,
+    /** Opens a page of the settings, such as Settings.ACTION_WIFI_SETTINGS. */
+    val settings: (String) -> Unit,
 )
 
 /** Text so large that side by side no longer fits. */
@@ -96,16 +97,12 @@ fun time(at: Long): String = DateFormat.getTimeFormat(LocalContext.current).form
 private val State.error get() = answer?.takeIf { !it.good && !sending && home != null }
 
 @Composable
-fun MainScreen(state: State, app: App, requests: Requests, onAdjust: () -> Unit) {
-    if (state.pairing == null) {
-        PairingScreen()
-        return
-    }
+fun MainScreen(state: State, app: App, requests: Requests, onAdjust: () -> Unit, onConnection: () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val stacked = hasLargeText() || maxWidth < 360.dp
         if (stacked || maxHeight < 600.dp) {
             ScrollingColumn(topPadding = 8.dp) {
-                Status(state)
+                Status(state, onConnection)
                 Spacer(Modifier.height(20.dp))
                 Control(state, app, stacked)
                 WifiHelp(state, requests)
@@ -124,7 +121,7 @@ fun MainScreen(state: State, app: App, requests: Requests, onAdjust: () -> Unit)
                         Modifier.widthIn(max = 600.dp).fillMaxWidth().verticalScroll(rememberScrollState())
                             .heightIn(min = maxHeight).padding(start = 16.dp, top = 8.dp, end = 16.dp),
                     ) {
-                        Status(state)
+                        Status(state, onConnection)
                         WifiHelp(state, requests)
                         Setup(state, requests)
                         // Takes the space that is left, which also keeps the flicks at the bottom.
@@ -177,24 +174,25 @@ fun Heading(text: String, modifier: Modifier = Modifier) =
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Status(state: State) {
+private fun Status(state: State, onConnection: () -> Unit) {
     val error = state.error
     val headline = if (error != null && !state.sharing) "That didn't work" else state.headline
-    FlowRow(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+    FlowRow(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
         Text(
             headline,
-            Modifier.alignByBaseline().semantics {
+            Modifier.semantics {
                 heading()
                 liveRegion = LiveRegionMode.Polite
             },
             style = MaterialTheme.typography.headlineMedium,
         )
-        if (error != null && !state.sharing) ErrorTime(error, Modifier.alignByBaseline())
+        // Moved by its own padding, so that its text ends where everything else does.
+        TextButton(onConnection, Modifier.offset(x = 12.dp)) { Text("Connection") }
     }
     val line = when {
         state.sending -> "This can take a few seconds."
         state.home == null -> "Join the Wi-Fi your laptop is on."
-        error != null -> null
+        error != null -> if (state.sharing) null else "Tried at ${time(error.at)}."
         state.sharing -> state.answer?.text ?: "This phone is on the laptop's screen."
         !state.enabled -> "You can still tap Start."
         else -> "Flick forward or tap Start."
@@ -202,21 +200,12 @@ private fun Status(state: State) {
     if (line != null) {
         Text(
             line,
-            Modifier.padding(top = 2.dp),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodyLarge,
         )
     }
     if (error != null) ErrorPanel(error, withTitle = state.sharing)
 }
-
-@Composable
-private fun ErrorTime(error: Event, modifier: Modifier = Modifier) = Text(
-    time(error.at),
-    modifier,
-    color = LocalContentColor.current.copy(alpha = 0.8f),
-    style = MaterialTheme.typography.bodyMedium,
-)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -237,7 +226,11 @@ private fun ErrorPanel(error: Event, withTitle: Boolean) = Surface(
             if (withTitle) {
                 FlowRow(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
                     Text("That didn't work", style = MaterialTheme.typography.titleMedium)
-                    ErrorTime(error)
+                    Text(
+                        time(error.at),
+                        color = LocalContentColor.current.copy(alpha = 0.8f),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
                 }
             }
             Text(error.text, style = MaterialTheme.typography.bodyLarge)
@@ -248,9 +241,9 @@ private fun ErrorPanel(error: Event, withTitle: Boolean) = Surface(
 @Composable
 private fun WifiHelp(state: State, requests: Requests) {
     if (state.home != null || state.sending) return
-    FilledTonalButton(requests.wifi, Modifier.padding(top = 14.dp).heightIn(min = 48.dp)) { Text("Open Wi-Fi settings") }
+    FilledTonalButton({ requests.settings(Settings.ACTION_WIFI_SETTINGS) }, Modifier.padding(top = 14.dp).heightIn(min = 48.dp)) { Text("Open Wi-Fi settings") }
     Text(
-        "Already on it? Connect the phone to the laptop by USB, then run pair and install.ps1 there again.",
+        "Already on it? Then set it up again: tap Connection at the top.",
         Modifier.padding(top = 14.dp),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         style = MaterialTheme.typography.bodyLarge,
@@ -258,7 +251,28 @@ private fun WifiHelp(state: State, requests: Requests) {
 }
 
 @Composable
-private fun ColumnScope.Setup(state: State, requests: Requests) {
+fun Note(text: String, modifier: Modifier = Modifier) = Text(
+    text,
+    modifier,
+    color = MaterialTheme.colorScheme.onSurfaceVariant,
+    style = MaterialTheme.typography.bodyMedium,
+)
+
+/** The back arrow and title of every page but the main one. */
+@Composable
+fun TopBar(title: String, onBack: () -> Unit) = Row(
+    // The arrow has empty space round it, so this lines it up with the text below.
+    Modifier.heightIn(min = 64.dp).offset(x = (-12).dp),
+    Arrangement.spacedBy(4.dp),
+    Alignment.CenterVertically,
+) {
+    IconButton(onBack) { Icon(Icons.back, "Back", Modifier.size(24.dp)) }
+    Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+}
+
+/** What Android still has to allow. Empty once it has. */
+@Composable
+fun ColumnScope.Setup(state: State, requests: Requests) {
     val open = !state.canRunInBackground || state.suggestAutoStart || !state.canNotify
     AnimatedVisibility(open && !(state.sharing && state.home != null)) {
         Column {
@@ -297,11 +311,7 @@ fun ActionRow(
     val texts = @Composable { modifier: Modifier ->
         Column(modifier) {
             Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(
-                subtitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium,
-            )
+            Note(subtitle)
         }
     }
     val action = @Composable {
@@ -524,57 +534,4 @@ private fun StackedControl(state: State, app: App, toggle: () -> Unit) = Column(
             }
         }
     }
-}
-
-@Composable
-private fun PairingScreen() = BoxWithConstraints(Modifier.fillMaxSize()) {
-    val roomy = maxHeight >= 600.dp
-    val colors = MaterialTheme.colorScheme
-    ScrollingColumn(topPadding = 8.dp) {
-        Text("Connect your laptop", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
-        Text(
-            "Then a flick shows this phone on it.",
-            Modifier.padding(top = 2.dp),
-            color = colors.onSurfaceVariant,
-            style = MaterialTheme.typography.bodyLarge,
-        )
-        if (roomy) {
-            Image(
-                remember(colors) { cableDrawing(colors) },
-                null,
-                Modifier.fillMaxWidth().padding(vertical = 24.dp).height(166.dp),
-            )
-        } else {
-            Spacer(Modifier.height(24.dp))
-        }
-        Step(1, "Connect this phone to the laptop with a USB cable.")
-        Step(2, "On the laptop, open a terminal in the flickCast folder and run this:")
-        Surface(
-            Modifier.fillMaxWidth().padding(bottom = 18.dp),
-            shape = RoundedCornerShape(12.dp),
-            color = colors.surfaceContainerLow,
-        ) {
-            SelectionContainer(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-                Text(
-                    "python laptop\\listener.py pair",
-                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace, fontSize = 13.sp),
-                )
-            }
-        }
-        Step(3, "Tap Allow if this phone asks. This screen then changes by itself.")
-    }
-}
-
-@Composable
-private fun Step(number: Int, text: String) = Row(
-    Modifier.padding(bottom = if (number == 2) 12.dp else 18.dp),
-    Arrangement.spacedBy(14.dp),
-) {
-    val colors = MaterialTheme.colorScheme
-    // The circle grows with the text in it.
-    val size = with(LocalDensity.current) { 25.sp.toDp() }
-    Surface(Modifier.size(size), CircleShape, colors.secondaryContainer, colors.onSecondaryContainer) {
-        Box(contentAlignment = Alignment.Center) { Text("$number", style = MaterialTheme.typography.labelLarge) }
-    }
-    Text(text, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodyLarge)
 }

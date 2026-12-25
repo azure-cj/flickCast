@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Network
 import android.os.PowerManager
+import android.provider.Settings
 import android.util.Log
 import android.widget.Toast
 import androidx.core.content.edit
@@ -29,6 +30,9 @@ data class Home(val network: Network, val myAddress: String, val gateway: String
 /** Something the detector saw, or what the laptop answered. */
 data class Event(val at: Long, val text: String, val good: Boolean)
 
+/** The connection page's test: whether the laptop [answered], and what is wrong, if anything. */
+data class Check(val running: Boolean = false, val answered: Boolean = false, val problem: String? = null)
+
 /** Progress of a recording. Cue 0 is the wait before the first one. */
 data class Cue(val number: Int, val total: Int, val now: Boolean = false, val secondsLeft: Int = 0)
 
@@ -37,6 +41,9 @@ data class State(
     val enabled: Boolean = true,
     val thresholds: Thresholds = Thresholds(),
     val home: Home? = null,
+    /** On any Wi-Fi, the laptop's or not. */
+    val onWifi: Boolean = false,
+    val check: Check? = null,
     val screenOn: Boolean = true,
     val sending: Boolean = false,
     /** Whether the laptop is showing this phone, as far as it last said. */
@@ -55,6 +62,8 @@ data class State(
     val canRunInBackground: Boolean = true,
     /** Some phones have their own list of apps that may start by themselves. */
     val suggestAutoStart: Boolean = false,
+    val developerOptions: Boolean = true,
+    val usbDebugging: Boolean = true,
 ) {
     /** Whether the motion sensors should be on. */
     val listening get() = pairing != null && enabled && screenOn && home != null && recording == null
@@ -88,7 +97,7 @@ class App : Application() {
 
     fun pair(pairing: Pairing) {
         savePairing(pairing)
-        state.update { it.copy(answer = null, failure = null) }
+        state.update { it.copy(answer = null, failure = null, check = null) }
         note("Paired with the laptop at ${pairing.laptopIp}")
         startWatching()
     }
@@ -121,14 +130,19 @@ class App : Application() {
         }
     }
 
-    fun checkPermissions() = state.update {
+    /** What the user may have changed in the settings. */
+    fun checkSettings() = state.update {
         it.copy(
             canNotify = getSystemService(NotificationManager::class.java).areNotificationsEnabled(),
             canRunInBackground = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName),
             suggestAutoStart = !prefs.getBoolean("auto_start_seen", false) &&
                 packageManager.resolveActivity(AUTO_START, PackageManager.ResolveInfoFlags.of(0)) != null,
+            developerOptions = isOn(Settings.Global.DEVELOPMENT_SETTINGS_ENABLED),
+            usbDebugging = isOn(Settings.Global.ADB_ENABLED),
         )
     }
+
+    private fun isOn(setting: String) = Settings.Global.getInt(contentResolver, setting, 0) == 1
 
     /** Android has no way to tell whether flickCast is allowed in that list, so this asks only once. */
     fun openAutoStart(from: Activity) {

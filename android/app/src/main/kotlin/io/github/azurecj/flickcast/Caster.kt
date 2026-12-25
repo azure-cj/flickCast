@@ -6,6 +6,7 @@ import android.os.VibrationEffect
 import android.os.VibratorManager
 import android.widget.Toast
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -23,8 +24,9 @@ class Caster(private val app: App) {
     private var laptopIs: Pair<Pairing, Home>? = null
     private val oneByOne = Mutex()
 
-    /** Status requests in a row without an answer. */
+    /** Requests in a row that only asked something and got no answer. */
     private var unanswered = 0
+    private var checking: Job? = null
 
     /** Starts or stops sharing. */
     fun toggle(byFlick: Boolean) {
@@ -76,6 +78,27 @@ class Caster(private val app: App) {
         }
     }
 
+    /** Tests the connection for its page, without showing anything. */
+    fun check() {
+        val now = app.state.value
+        val pairing = now.pairing ?: return
+        val home = now.home ?: return
+        checking?.cancel()
+        app.state.update { it.copy(check = Check(running = true)) }
+        checking = app.scope.launch {
+            val reply = send(Ask.CHECK, pairing, home)
+            app.note("Connection check: ${reply.message}")
+            app.state.update {
+                it.copy(check = Check(answered = reply.sharing != null, problem = reply.message.takeIf { !reply.ok }))
+            }
+        }
+    }
+
+    fun forgetCheck() {
+        checking?.cancel()
+        app.state.update { it.copy(check = null) }
+    }
+
     /**
      * Keeps State.sharing right until it is cancelled, asking every so many milliseconds. The
      * laptop doesn't tell the phone when the mirror is closed there.
@@ -84,16 +107,21 @@ class Caster(private val app: App) {
         sync()
         while (true) {
             delay(every)
-            if (app.state.value.sharing) sync()
+            if (!app.state.value.sharing && !checkGotNoAnswer()) continue
+            val reply = sync()
+            // The connection page notices by itself when flickCast starts on the laptop.
+            if (reply?.sharing != null && checkGotNoAnswer()) check()
         }
     }
 
-    private suspend fun sync() {
+    private fun checkGotNoAnswer() = app.state.value.check?.let { !it.running && !it.answered } == true
+
+    private suspend fun sync(): Reply? {
         val now = app.state.value
-        val pairing = now.pairing ?: return
-        val home = now.home ?: return
+        val pairing = now.pairing ?: return null
+        val home = now.home ?: return null
         // Never more than one ahead of a flick: each takes seconds when the laptop doesn't answer.
-        if (!oneByOne.isLocked) send(Ask.STATUS, pairing, home)
+        return if (oneByOne.isLocked) null else send(Ask.STATUS, pairing, home)
     }
 
     private suspend fun send(ask: Ask, pairing: Pairing, home: Home) =
@@ -105,9 +133,9 @@ class Caster(private val app: App) {
         if (laptop.trusted && pairing.gateway == null && home.gateway != null) {
             app.savePairing(pairing.copy(gateway = home.gateway))
         }
-        // No answer means that the laptop is gone, and the mirror with it. One status request can
-        // also get lost.
-        unanswered = if (reply.sharing == null && ask == Ask.STATUS) unanswered + 1 else 0
+        // No answer means that the laptop is gone, and the mirror with it. But a single request
+        // can also get lost, and those that only ask are sent without anyone having flicked.
+        unanswered = if (reply.sharing == null && ask.method == "GET") unanswered + 1 else 0
         if (unanswered == 1) return reply
         val sharing = reply.sharing ?: false
         app.state.update {

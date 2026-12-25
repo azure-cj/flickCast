@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
@@ -30,11 +29,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -47,15 +44,7 @@ import kotlin.math.roundToInt
 fun AdjustScreen(state: State, app: App, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     ScrollingColumn(topPadding = 0.dp, Arrangement.spacedBy(26.dp)) {
-        Row(
-            // The arrow has empty space round it, so this lines it up with the text below.
-            Modifier.heightIn(min = 64.dp).offset(x = (-12).dp),
-            Arrangement.spacedBy(4.dp),
-            Alignment.CenterVertically,
-        ) {
-            IconButton(onBack) { Icon(Icons.back, "Back", Modifier.size(24.dp)) }
-            Text("Adjust flicks", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
-        }
+        TopBar("Adjust flicks", onBack)
         // First, because the screen starts at the top after a recording.
         state.suggestion?.let { SuggestionPanel(it, state.thresholds, app) }
         state.recordingProblem?.let { problem ->
@@ -70,14 +59,6 @@ fun AdjustScreen(state: State, app: App, onBack: () -> Unit) {
         if (state.movements.isNotEmpty()) Movements(state.movements)
     }
 }
-
-@Composable
-private fun Note(text: String, modifier: Modifier = Modifier) = Text(
-    text,
-    modifier,
-    color = MaterialTheme.colorScheme.onSurfaceVariant,
-    style = MaterialTheme.typography.bodyMedium,
-)
 
 @Composable
 private fun ResultPanel(content: @Composable ColumnScope.() -> Unit) = Surface(

@@ -323,6 +323,29 @@ class FailureCase(ListenerCase):
             self.caster.handle("start", from_phone=True)
         self.assertIn("Plug it into the laptop by USB", str(ctx.exception))
 
+    def test_check_reconnects_without_showing_anything(self):
+        self.build({"connected": False}, cooldown=60.0)
+        status, body = self.call("/check", "GET")
+        self.assertEqual((status, body["ok"], body["state"]), (200, True, "stopped"), body)
+        self.assertTrue(json.loads(self.phone_file.read_text())["connected"])
+        # It is no flick, so one right after it has to work.
+        self.assertEqual(self.call()[1]["state"], "playing")
+        # Reconnecting now would cut off the mirror.
+        self.set_phone(connected=False)
+        status, body = self.call("/check", "GET")
+        self.assertEqual((status, body["state"]), (200, "playing"), body)
+        self.assertFalse(json.loads(self.phone_file.read_text())["connected"])
+        self.assertEqual(self.call("/check", "GET", token="wrong-token-0123456")[0], 401)
+        self.assertEqual(self.call("/check")[0], 404)
+
+    def test_check_explains(self):
+        self.build({"connected": False, "listening": False})
+        status, body = self.call("/check", "GET")
+        self.assertEqual((status, body["ok"], body["state"]), (502, False, "stopped"))
+        self.assertIn("No answer from 192.0.2.50:5555", body["message"])
+        self.build(monitors=(SCREEN,))
+        self.assertIn("TV is not connected", self.call("/check", "GET")[1]["message"])
+
     def test_unauthorized_phone_explains(self):
         self.build({"connected": False, "authorized": False})
         self.assertIn("tap Allow", self.call()[1]["message"])

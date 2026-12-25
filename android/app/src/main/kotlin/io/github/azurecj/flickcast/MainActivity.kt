@@ -2,6 +2,7 @@ package io.github.azurecj.flickcast
 
 import android.Manifest.permission.POST_NOTIFICATIONS
 import android.annotation.SuppressLint
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Bundle
 import android.provider.Settings
@@ -19,6 +20,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.launch
+
+private enum class Page { MAIN, ADJUST, CONNECTION }
 
 class MainActivity : ComponentActivity() {
     private val app get() = application as App
@@ -41,7 +44,7 @@ class MainActivity : ComponentActivity() {
         },
         background = ::askForBackground,
         autoStart = { app.openAutoStart(this) },
-        wifi = { startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) },
+        settings = ::openSettings,
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -53,12 +56,19 @@ class MainActivity : ComponentActivity() {
         setContent {
             val state by app.state.collectAsStateWithLifecycle()
             FlickCastTheme {
-                var adjusting by rememberSaveable { mutableStateOf(false) }
+                // After the first pairing it stays on the connection page, to see whether it works.
+                var page by rememberSaveable { mutableStateOf(if (state.pairing == null) Page.CONNECTION else Page.MAIN) }
+                val toMain = { page = Page.MAIN }
                 val recording = state.recording
                 when {
                     recording != null -> RecordingScreen(recording, onCancel = app.recorder::cancel)
-                    adjusting && state.pairing != null -> AdjustScreen(state, app, onBack = { adjusting = false })
-                    else -> MainScreen(state, app, requests, onAdjust = { adjusting = true })
+                    page == Page.CONNECTION -> ConnectionScreen(state, app, requests, onDone = toMain)
+                    page == Page.ADJUST -> AdjustScreen(state, app, onBack = toMain)
+                    else -> MainScreen(
+                        state, app, requests,
+                        onAdjust = { page = Page.ADJUST },
+                        onConnection = { page = Page.CONNECTION },
+                    )
                 }
             }
         }
@@ -66,7 +76,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        app.checkPermissions()
+        app.checkSettings()
         app.dropOldAnswer()
         app.startWatching()
     }
@@ -75,6 +85,15 @@ class MainActivity : ComponentActivity() {
         super.onStop()
         // Whatever happens to the phone now is not a flick. Everyday movement can go on.
         if (!isChangingConfigurations && (app.state.value.recording?.total ?: 0) > 0) app.recorder.cancel()
+    }
+
+    private fun openSettings(page: String) {
+        try {
+            startActivity(Intent(page))
+        } catch (err: ActivityNotFoundException) {
+            app.note("This phone has no such page: ${err.message}")
+            startActivity(Intent(Settings.ACTION_SETTINGS))
+        }
     }
 
     /** Google Play restricts this request, but the app isn't there and can't work otherwise. */

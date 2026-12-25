@@ -160,7 +160,7 @@ class Adb:
             if phone_is_here:
                 raise AdbError(
                     "Wireless adb is off on the phone, usually because it restarted. "
-                    "Plug it into the laptop by USB once and flick again."
+                    "Plug it into the laptop by USB once and try again."
                 )
             raise AdbError(
                 f"No answer from {self.serial}. The phone's IP address changed, it left the "
@@ -183,5 +183,5 @@ class Adb:
                 "computer\" on the debugging prompt, and tap Allow."
             )
         if not text or "timed out" in text or "offline" in text or "failed to connect" in text:
-            return "The phone's adb is not responding. Turn USB debugging off and on, then flick again."
+            return "The phone's adb is not responding. Turn USB debugging off and on, then try again."
         return f"adb could not reach the phone: {reason}"

@@ -44,10 +44,11 @@ class HomeNetwork(private val app: App) {
 
     private fun update() {
         val pairing = app.state.value.pairing
+        app.state.update { it.copy(onWifi = networks.isNotEmpty()) }
         val home = pairing?.let { networks.firstNotNullOfOrNull { (network, about) -> match(it, network, about) } }
         val before = app.state.value.home
         if (home == before) return
-        app.state.update { it.copy(home = home) }
+        app.state.update { it.copy(home = home, check = null) }
         if ((home == null) != (before == null)) app.note(if (home != null) "On home Wi-Fi" else "Left home Wi-Fi")
     }
 
