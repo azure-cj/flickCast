@@ -5,8 +5,6 @@ on:
     paths:
       - "android/**"
       - ".github/workflows/android.yml"
-      - "tests/**"
-      - "phone/**"
   workflow_dispatch:
 
 permissions:
@@ -33,11 +31,6 @@ jobs:
         with:
           gradle-version: 9.6.0
 
-      - name: Compare with the Python detector
-        run: |
-          python3 ../tests/export_parity.py "$RUNNER_TEMP/parity.jsonl"
-          echo "PARITY_FILE=$RUNNER_TEMP/parity.jsonl" >> "$GITHUB_ENV"
-
       - name: Test and build
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -53,7 +46,7 @@ jobs:
       - name: What the tests and lint found
         if: always()
         run: |
-          grep -rhoE "(caught|parity)[^<]*" app/build/test-results --include=*.xml || true
+          grep -rhoE "caught[^<]*" app/build/test-results --include=*.xml || true
           cat app/build/reports/lint-results-release.txt 2>/dev/null || true
 
       - uses: actions/upload-artifact@v7

@@ -1,7 +1,7 @@
 """Run every test in its own process, a few at a time.
 
     python tests/run_all.py           everything
-    python tests/run_all.py phone     only tests with "phone" in their name
+    python tests/run_all.py pair      only tests with "pair" in their name
 """
 
 import concurrent.futures
