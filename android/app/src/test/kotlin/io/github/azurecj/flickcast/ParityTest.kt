@@ -28,7 +28,7 @@ class ParityTest {
                 detector.lastReason = ""
                 if (detector.feed(sample) != null) "flick" else detector.lastReason.substringBefore(" (").ifEmpty { null }
             }
-            val expected = case.getJSONArray("events").map { it as String }
+            val expected = case.getJSONArray("events").let { list -> List(list.length()) { list.getString(it) } }
             assertEquals(case.getString("name"), expected, found)
             compared += 1
         }
@@ -42,11 +42,11 @@ class ParityTest {
         file.forEachLine { line ->
             val case = JSONObject(line)
             if (!case.has("tuning")) return@forEachLine
-            fun all(name: String) = case.getJSONArray(name).map { samples(it as JSONArray) }
+            fun all(name: String) = case.getJSONArray(name).let { list -> List(list.length()) { samples(list.getJSONArray(it)) } }
             val limits = Tuning(all("flicks"), all("other")).suggest(Thresholds())!!.thresholds
             val expected = case.getJSONObject("tuning")
             val actual = JSONObject(limits.toJson())
-            for (key in expected.keySet()) {
+            for (key in expected.keys()) {
                 if (key == "axis") assertEquals(expected.getString(key), actual.getString(key))
                 else assertEquals(key, expected.getDouble(key), actual.getDouble(key), if (key == "max_duration_ms") 10.1 else if ("angle" in key) 1.01 else 0.11)
             }

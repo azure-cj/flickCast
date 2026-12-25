@@ -408,12 +408,16 @@ def app_uri(what):
     return "--uri", f"content://{APP}.setup/{what}"
 
 
-def send_to_app(adb, link, parser):
-    """Give the app the token and the addresses. They go through a pipe into the app, so the
-    token never appears in a command line or in a folder that other apps can read."""
+def require_app(adb, link):
     _, installed = adb.run("-s", link, "shell", "pm", "path", APP, timeout=10)
     if not installed.startswith("package:"):
         raise AdbError(f"The flickCast app is not on the phone. Install it from {APP_DOWNLOAD} and run this again.")
+
+
+def send_to_app(adb, link, parser):
+    """Give the app the token and the addresses. They go through a pipe into the app, so the
+    token never appears in a command line or in a folder that other apps can read."""
+    require_app(adb, link)
     token = require_token(parser)
     pairing = {
         "token": token, "laptop_ip": require_ip(parser, "laptop_ip"), "phone_ip": require_ip(parser, "phone_ip"),
@@ -436,6 +440,7 @@ def cmd_phone_log(args):
     """What the app saw and did, or the motion it recorded."""
     adb = build_adb(load(args.config))
     adb.ensure_connected()
+    require_app(adb, adb.serial)
     what = "recordings" if args.recordings else "log"
     code, output = adb.run("-s", adb.serial, "shell", "content", "read", *app_uri(what), timeout=60)
     if code != 0 or "Error while accessing provider" in output:
