@@ -1,7 +1,7 @@
-"""Find the monitors Windows is using, and pick the TV.
+"""Find the monitors Windows is using, and pick the one for the mirror.
 
 scrcpy opens fullscreen on whichever monitor its window starts on, so all we
-need is the top-left corner of the TV in physical pixels.
+need is the top-left corner of that monitor in physical pixels.
 """
 
 import ctypes
@@ -24,7 +24,7 @@ TECH_NAMES = {0: "VGA", 4: "DVI", 5: "HDMI", 10: "DisplayPort", 15: "Miracast"}
 
 
 class DisplayError(Exception):
-    """The TV could not be identified. The message says what to do about it."""
+    """No monitor could be picked. The message says what to do about it."""
 
 
 class LUID(ctypes.Structure):
@@ -251,10 +251,15 @@ def list_displays():
     ]
 
 
-def pick_tv(displays, wanted="auto"):
-    """Choose the TV: 'auto', an index from list_displays(), or part of its name."""
+def pick_screen(displays, wanted="laptop"):
+    """Choose a monitor: 'laptop', 'tv', a number from list_displays(), or part of its name."""
     wanted = wanted.strip()
-    if wanted.lower() == "auto":
+    if wanted.lower() == "laptop":
+        candidates = [d for d in displays if d.internal]
+        if not candidates:
+            raise DisplayError("The laptop's own screen is off. Open the lid, and check Win+P.")
+        return candidates[0]
+    if wanted.lower() == "tv":
         external = [d for d in displays if not d.internal]
         candidates = [d for d in external if d.connection == "HDMI"] or external
         if not candidates:
@@ -264,30 +269,28 @@ def pick_tv(displays, wanted="auto"):
             )
         if len(candidates) > 1:
             names = "; ".join(d.describe() for d in candidates)
-            raise DisplayError(f"More than one external display. Set tv_display to one of: {names}")
-        tv = candidates[0]
+            raise DisplayError(f"More than one external display. Set screen to one of: {names}")
+        screen = candidates[0]
     elif re.fullmatch(r"\d+", wanted):
         matches = [d for d in displays if d.index == int(wanted)]
         if not matches:
             raise DisplayError(
-                f"tv_display is {wanted}, but Windows only sees {len(displays)} display(s). "
-                "Is the TV on and set to the laptop's HDMI input?"
+                f"screen is {wanted}, but Windows only sees {len(displays)} display(s). "
+                "Is that display on and connected?"
             )
-        tv = matches[0]
+        screen = matches[0]
     else:
         matches = [d for d in displays if wanted.lower() in d.name.lower()]
         if not matches:
             seen = ", ".join(d.name for d in displays) or "none"
             raise DisplayError(f"No display is called '{wanted}'. Windows sees: {seen}.")
         if len(matches) > 1:
-            raise DisplayError(f"'{wanted}' matches more than one display. Use its index instead.")
-        tv = matches[0]
+            raise DisplayError(f"'{wanted}' matches more than one display. Use its number instead.")
+        screen = matches[0]
 
-    if tv.internal:
-        raise DisplayError(f"tv_display points at the laptop's own screen ({tv.name}), not the TV.")
-    if tv.duplicated:
+    if screen.duplicated and not screen.internal:
         raise DisplayError(
             "Windows is showing the same picture on the laptop and the TV. "
             "Press Win+P and choose Extend."
         )
-    return tv
+    return screen

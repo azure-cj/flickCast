@@ -11,12 +11,15 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "laptop"))
 
+import desktop  # noqa: E402
 import displays  # noqa: E402
 import listener  # noqa: E402
+import player  # noqa: E402
 import settings  # noqa: E402
 from adb import Adb  # noqa: E402
 from player import Player  # noqa: E402
@@ -37,11 +40,24 @@ class FakeAdb(Adb):
         return json.loads(Path(os.environ["FAKE_PHONE"]).read_text())["listening"]
 
 
+class FakeWindows:
+    """Stands in for the Alt+Tab list, so that no test presses keys on this computer."""
+
+    def __init__(self):
+        self.moves = []
+
+    def move(self, forward):
+        self.moves.append(forward)
+
+    def pick(self):
+        self.moves.append("pick")
+
+
 class ListenerCase(unittest.TestCase):
     """Shared setup; the cases are split so they can run side by side."""
 
     def build(self, phone=None, fake="", cooldown=0.0, allowed=("127.0.0.1",), monitors=(SCREEN, TV),
-              start_timeout=10.0, serial="FAKEUSB123"):
+              start_timeout=10.0, serial="FAKEUSB123", screen="tv"):
         tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(tmp.cleanup)
         self.dir = Path(tmp.name)
@@ -55,10 +71,11 @@ class ListenerCase(unittest.TestCase):
             [PY, str(HERE / "fakes" / "fake_scrcpy.py")], [f"--fake={fake}"],
             adb_path="C:/fake/adb.exe", log_path=self.dir / "scrcpy.log", title=TITLE,
         )
-        self.caster = listener.Caster(adb, self.player, cooldown=cooldown, start_timeout=start_timeout,
-                                      find_displays=lambda: self.monitors)
+        self.windows = FakeWindows()
+        self.caster = listener.Caster(adb, self.player, screen, cooldown=cooldown, start_timeout=start_timeout,
+                                      find_displays=lambda: self.monitors, windows=self.windows)
         self.monitors = list(monitors)
-        self.caster.tv_check_seconds = 0.2
+        self.caster.screen_check_seconds = 0.2
         self.server = listener.Server(("127.0.0.1", 0), self.caster, TOKEN, allowed)
         self.port = self.server.server_port
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -103,7 +120,7 @@ class ToggleCase(ListenerCase):
         self.build()
         self.assertEqual(self.call("/stop")[1]["message"], "Already stopped.")
         self.call("/start")
-        self.assertEqual(self.call("/start")[1]["message"], "Already on the TV.")
+        self.assertEqual(self.call("/start")[1]["message"], "Already showing.")
 
     def test_cooldown_blocks_a_quick_second_flick(self):
         self.build(cooldown=1.5)
@@ -179,6 +196,67 @@ class ToggleCase(ListenerCase):
         time.sleep(1.5)
         self.assertFalse(self.player.is_running())
 
+    def test_mirror_on_the_laptop(self):
+        with mock.patch.object(player, "bring_to_front") as front:
+            self.build(screen="laptop")
+            self.assertEqual(self.call()[1]["message"], "Now showing on the laptop.")
+        front.assert_called_once_with(self.player._window()[0])
+        args = json.loads(self.args_file.read_text())["args"]
+        self.assertIn("--window-x=0", args)
+        self.assertNotIn("--always-on-top", args)
+        # Only the user can move it, for example with Win+Shift+arrow. That is no reason to stop.
+        self.monitors = [displays.Display(0, "Laptop screen", "built-in", True, True, False, 5000, 0, 1366, 768),
+                         displays.Display(1, "LG TV", "HDMI", False, False, False, 0, 0, 1920, 1080)]
+        time.sleep(1.5)
+        self.assertTrue(self.player.is_running())
+
+    def test_mirror_closes_with_the_lid(self):
+        with mock.patch.object(player, "bring_to_front"):
+            self.build(screen="laptop")
+            self.assertEqual(self.call()[0], 200)
+        self.monitors = [TV]
+        time.sleep(1.5)
+        self.assertFalse(self.player.is_running())
+
+    def test_nothing_covers_the_mirror_on_a_tv(self):
+        with mock.patch.object(player, "bring_to_front") as front:
+            self.build()
+            self.assertEqual(self.call()[1]["message"], "Now showing on LG TV.")
+        front.assert_not_called()
+        self.assertIn("--always-on-top", json.loads(self.args_file.read_text())["args"])
+
+    def test_windows_can_be_switched_only_while_showing(self):
+        self.build(cooldown=60.0)
+        status, body = self.call("/next")
+        self.assertEqual((status, body["state"], self.windows.moves), (409, "stopped", []))
+        self.assertEqual(self.call()[0], 200)
+        # The pause between starting and stopping doesn't apply here.
+        self.assertEqual([self.call(p)[1]["message"] for p in ("/next", "/next", "/previous")],
+                         ["Next window.", "Next window.", "Previous window."])
+        self.assertEqual(self.windows.moves, [True, True, False])
+        self.assertEqual(self.call("/next", token="wrong-token-0123456")[0], 401)
+        self.assertEqual(self.call("/next", "GET")[0], 404)
+        self.assertEqual(len(self.windows.moves), 3)
+
+    def test_stopping_closes_the_window_list_first(self):
+        self.build()
+        self.call()
+        self.windows.pick = lambda: self.windows.moves.append(self.player.is_running())
+        self.assertEqual(self.call()[1]["state"], "stopped")
+        self.assertEqual(self.windows.moves, [True])
+
+    def test_a_window_list_that_stays_shut_explains(self):
+        self.build()
+        self.call()
+
+        def refuse(forward):
+            raise desktop.ListError("Windows did not open the window list.")
+
+        self.windows.move = refuse
+        status, body = self.call("/previous")
+        self.assertEqual((status, body["message"], body["state"]),
+                         (502, "Windows did not open the window list.", "playing"))
+
     def test_mirror_survives_an_unreadable_layout(self):
         self.build()
         self.assertEqual(self.call()[0], 200)
@@ -193,10 +271,10 @@ class ToggleCase(ListenerCase):
     def test_leftover_mirror_is_watched_after_a_restart(self):
         self.build()
         self.assertEqual(self.call()[0], 200)
-        restarted = listener.Caster(self.caster.adb, Player(self.player.command, title=TITLE),
+        restarted = listener.Caster(self.caster.adb, Player(self.player.command, title=TITLE), "tv",
                                     find_displays=lambda: [SCREEN])
-        restarted.tv_check_seconds = 0.2
-        restarted.watch_tv()
+        restarted.screen_check_seconds = 0.2
+        restarted.watch_screen()
         time.sleep(1.5)
         self.assertFalse(self.player.is_running())
 
@@ -413,27 +491,74 @@ class GateCase(ListenerCase):
             listener.Server(("127.0.0.1", self.port), self.caster, TOKEN, ())
 
 
-class PickTvCase(unittest.TestCase):
+class PickScreenCase(unittest.TestCase):
     def test_choices(self):
         dp = displays.Display(2, "Desk", "DisplayPort", False, False, False, -1920, 0, 1920, 1080)
-        self.assertEqual(displays.pick_tv([SCREEN, TV, dp]), TV)
-        self.assertEqual(displays.pick_tv([SCREEN, TV, dp], "2"), dp)
-        self.assertEqual(displays.pick_tv([SCREEN, TV, dp], "lg"), TV)
+        self.assertEqual(displays.pick_screen([TV, SCREEN, dp]), SCREEN)
+        self.assertEqual(displays.pick_screen([SCREEN, TV, dp], "laptop"), SCREEN)
+        self.assertEqual(displays.pick_screen([SCREEN, TV, dp], "tv"), TV)
+        self.assertEqual(displays.pick_screen([SCREEN, TV, dp], "0"), SCREEN)
+        self.assertEqual(displays.pick_screen([SCREEN, TV, dp], "2"), dp)
+        self.assertEqual(displays.pick_screen([SCREEN, TV, dp], "lg"), TV)
 
     def test_bad_choices_explain(self):
         copy = displays.Display(1, "LG TV", "HDMI", False, True, True, 0, 0, 1366, 768)
         second = displays.Display(2, "Other", "HDMI", False, False, False, 9, 0, 1, 1)
         for shown, wanted, text in (
-            ([SCREEN], "auto", "not connected"),
+            ([TV], "laptop", "Open the lid"),
+            ([SCREEN], "tv", "not connected"),
             ([SCREEN], "1", "only sees 1"),
-            ([SCREEN, TV], "0", "own screen"),
             ([SCREEN, TV], "sony", "No display is called"),
-            ([SCREEN, copy], "auto", "choose Extend"),
-            ([SCREEN, TV, second], "auto", "More than one"),
+            ([SCREEN, copy], "tv", "choose Extend"),
+            ([SCREEN, TV, second], "tv", "More than one"),
         ):
             with self.subTest(wanted=wanted, text=text), self.assertRaises(displays.DisplayError) as ctx:
-                displays.pick_tv(shown, wanted)
+                displays.pick_screen(shown, wanted)
             self.assertIn(text, str(ctx.exception))
+
+
+class WindowListCase(unittest.TestCase):
+    """The rules around the keys. The keys themselves only show their effect on a real desktop."""
+
+    def setUp(self):
+        self.pressed = []
+        self.open = False
+        self.opens = True
+
+        def press(*keys):
+            self.pressed.append(keys)
+            self.open = self.opens and desktop.ENTER not in keys
+
+        patch = mock.patch.object(desktop, "_press", press)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.windows = desktop.WindowList(pick_after=0.4)
+        self.windows.is_open = lambda: self.open
+        self.windows._in_front = lambda: self.open
+
+    def test_opens_moves_and_picks_after_a_pause(self):
+        for forward in (True, True, False):
+            self.windows.move(forward)
+            time.sleep(0.2)  # each move starts the pause again
+        self.assertEqual(self.pressed, [(desktop.CTRL, desktop.ALT, desktop.TAB), (desktop.TAB,),
+                                        (desktop.SHIFT, desktop.TAB)])
+        time.sleep(0.6)
+        self.assertEqual(self.pressed[3:], [(desktop.ENTER,)])
+
+    def test_never_presses_enter_without_the_list(self):
+        self.windows.move(False)
+        self.assertEqual(self.pressed, [(desktop.CTRL, desktop.ALT, desktop.SHIFT, desktop.TAB)])
+        self.open = False  # closed with the mouse, say
+        time.sleep(0.8)
+        self.windows.pick()
+        self.assertEqual(len(self.pressed), 1)
+
+    def test_explains_a_list_that_does_not_open(self):
+        self.opens = False
+        with self.assertRaisesRegex(desktop.ListError, "locked"):
+            self.windows.move(True)
+        time.sleep(0.6)
+        self.assertEqual(len(self.pressed), 1)
 
 
 class ConfigCase(unittest.TestCase):

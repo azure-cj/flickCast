@@ -103,7 +103,7 @@ $definition = @{
         -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
 }
 if ($PSCmdlet.ShouldProcess("Scheduled task $name", "Run $Pythonw at login")) {
-    $null = Register-ScheduledTask -TaskName $name -Description 'Shows the phone on the TV when it is flicked.' @definition
+    $null = Register-ScheduledTask -TaskName $name -Description 'Shows the phone on this laptop when it is flicked.' @definition
     Start-ScheduledTask -TaskName $name
     Start-Sleep -Seconds 3
     if ((Get-ScheduledTask -TaskName $name).State -ne 'Running') {

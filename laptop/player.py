@@ -9,9 +9,11 @@ import time
 from ctypes import wintypes
 from pathlib import Path
 
+from desktop import bring_to_front, wait_until
+
 log = logging.getLogger("flickcast.player")
 
-WINDOW_TITLE = "flickCast TV mirror"
+WINDOW_TITLE = "flickCast mirror"
 WM_CLOSE = 0x0010
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 PROCESS_TERMINATE = 0x0001
@@ -78,15 +80,6 @@ def _close_window(hwnd, pid):
         _kernel32.CloseHandle(handle)
 
 
-def _wait_until(condition, seconds):
-    deadline = time.monotonic() + seconds
-    while not condition():
-        if time.monotonic() > deadline:
-            return False
-        time.sleep(0.05)
-    return True
-
-
 class Player:
     def __init__(self, command, extra_args=(), adb_path=None, log_path="scrcpy.log",
                  title=WINDOW_TITLE):
@@ -133,16 +126,20 @@ class Player:
             return None
         return rect.left, rect.top, rect.right, rect.bottom
 
-    def start(self, serial, tv, timeout=12):
-        """Open the mirror fullscreen on the TV. Returns once its window is showing."""
+    def start(self, serial, screen, timeout=12):
+        """Open the mirror fullscreen on a monitor. Returns once its window is showing."""
         args = self.command + [
             f"--serial={serial}",
             f"--window-title={self.title}",
             "--fullscreen",
             # A window at a monitor's exact corner goes fullscreen on that monitor.
-            f"--window-x={tv.x}",
-            f"--window-y={tv.y}",
-        ] + self.extra_args
+            f"--window-x={screen.x}",
+            f"--window-y={screen.y}",
+        ]
+        # On a TV nothing should cover the mirror. On the laptop, Alt+Tab has to.
+        if not screen.internal:
+            args.append("--always-on-top")
+        args += self.extra_args
 
         env = os.environ.copy()
         if self.adb_path:
@@ -156,7 +153,7 @@ class Player:
             )
         self._proc = proc
 
-        _wait_until(lambda: proc.poll() is not None or self._window(), timeout)
+        wait_until(lambda: proc.poll() is not None or self._window(), timeout)
         if proc.poll() is not None:
             reason = EXIT_REASONS.get(proc.returncode, f"scrcpy exited with code {proc.returncode}")
             detail = self._first_error()
@@ -165,6 +162,8 @@ class Player:
             proc.kill()
             proc.wait()
             raise PlayerError(f"scrcpy opened no window within {timeout:g} seconds.")
+        if screen.internal:
+            bring_to_front(self._window()[0])
 
         threading.Thread(target=self._report_exit, args=(proc,), daemon=True).start()
 

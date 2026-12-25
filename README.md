@@ -1,19 +1,20 @@
 # flickCast
 
-Flick your Android phone toward the TV and its screen appears fullscreen on the TV. Flick again to stop.
+Flick your Android phone and its screen appears fullscreen on your Windows laptop. Flick again to stop. While it shows, a flick to the left or right moves through the laptop's open windows, like Alt+Tab.
 
-The TV is only a second monitor for a Windows laptop. An app on the phone notices the flick and tells the laptop, and the laptop opens [scrcpy](https://github.com/Genymobile/scrcpy) on the TV over Wi-Fi.
+An app on the phone notices the flick and tells the laptop, and the laptop opens [scrcpy](https://github.com/Genymobile/scrcpy) over Wi-Fi. It can also use a TV on the laptop's HDMI port.
 
 ```
-phone                            laptop (Windows)                    TV (HDMI)
-flickCast app  -- "toggle" -->   listener.py  -- starts scrcpy -->   phone screen
+phone                            laptop
+flickCast app  -- "toggle" -->   listener.py  -- starts scrcpy -->   phone's screen, fullscreen
+               -- "next"   -->   listener.py  -- presses keys  -->   Windows' Alt+Tab list
                <-- picture and sound over wireless adb --
 ```
 
 ## What you need
 
 - Windows 10 or 11, with Git (`winget install --exact Git.Git`) and Python 3.12 or newer from python.org. If the Python installer offers "Add python.exe to PATH", tick it. Open a new PowerShell window afterwards.
-- A TV on HDMI, with Windows set to **Extend** (Win+P)
+- Optional: a TV on HDMI, with Windows set to **Extend** (Win+P)
 - An Android 13 or newer phone with a gyroscope, on the same Wi-Fi as the laptop
 - A USB cable for the setup
 
@@ -29,7 +30,7 @@ python laptop\listener.py init
 python laptop\listener.py displays
 ```
 
-`init` creates `config.ini` with a random token. `displays` shows which monitor it takes for the TV. If it picks the wrong one, set `tv_display` in `config.ini`.
+`init` creates `config.ini` with a random token. The phone's screen opens on the laptop's own screen. To use a TV instead, set `screen = tv` in `config.ini`. `displays` lists the monitors and shows which one is used.
 
 In your router, reserve the current addresses of the laptop and the phone so they never change.
 
@@ -61,7 +62,20 @@ powershell -ExecutionPolicy Bypass -File laptop\install.ps1
 
 This starts the listener now and at every login, without a window. It also adds a firewall rule that lets only the phone in, which is why Windows asks for permission. Undo both with `-Remove`.
 
-In the app, tap **Start or stop without a flick** to try the whole chain. Then try a flick: hold the phone upright, facing you, and tip its top edge sharply toward the TV.
+In the app, tap **Start or stop without a flick** to try the whole chain. Then try a flick: hold the phone upright, facing you, and tip its top edge sharply away from you.
+
+## Switching windows
+
+While the phone is showing on the laptop:
+
+| Flick | What happens |
+| --- | --- |
+| Left | Opens the list of windows and goes to the next one |
+| Right | Goes to the previous one |
+| Stop flicking | After 1.5 seconds the highlighted window opens |
+| Forward | Stops showing the phone |
+
+The phone is one of the windows in the list, so you can flick back to it. `pick_after_seconds` in `config.ini` changes the pause. Windows doesn't let other programs press keys while one that runs as administrator is in front, or while the laptop is locked.
 
 ## Tuning
 
@@ -87,7 +101,7 @@ The laptop's settings are in `config.ini`, and [`config.example`](config.example
 
 ## When something goes wrong
 
-This tests the TV, scrcpy and the connection to the phone, and says what to fix:
+This tests the screen, scrcpy and the connection to the phone, and says what to fix:
 
 ```powershell
 python laptop\listener.py check
@@ -103,8 +117,8 @@ When a flick fails, the phone shows why, and its notification has the full text.
 | "Waiting for your home Wi-Fi" while you are on it | The router or its addresses changed. Plug the phone in, then run `pair` and `install.ps1` again. |
 | "This phone's address changed" | Plug the phone in, then run `pair` and `install.ps1` again. To stop this happening, reserve the address in the router. |
 | Flicks stop working after a while | Android closed the app. Allow the battery and auto-start requests in the app, and lock flickCast in the list of recent apps. On Infinix and Tecno, the auto-start list is in **Phone Master**. |
-| "The TV is not connected" | Turn the TV on, pick the right HDMI input, and set Win+P to Extend. |
-| The sound comes from the laptop | Choose the TV as the output device in Windows sound settings. |
+| "The TV is not connected" | This appears with `screen = tv`. Turn the TV on, pick the right HDMI input, and set Win+P to Extend. |
+| The sound comes from the laptop, not the TV | Choose the TV as the output device in Windows sound settings. |
 | The picture stutters | In `scrcpy_args`, lower `--video-bit-rate` to `4M` or `--max-size` to `1280`. |
 | The picture froze | The Wi-Fi dropped. The mirror closes by itself after about 10 seconds. |
 | Black picture after unlocking | A known problem on some phones. Flick to stop the mirror, wait about 5 seconds, then flick again. |
@@ -131,13 +145,13 @@ curl.exe -X POST -H "Authorization: Bearer YOUR_TOKEN" http://127.0.0.1:8765/tog
 
 Afterwards, press Ctrl+C in the first window and run `Start-ScheduledTask flickCast`.
 
-`/start`, `/stop` and `GET /status` work the same way. `python tests\run_all.py` runs the automated tests. They need Windows, but no phone or TV. GitHub builds and tests the app on every push.
+`/start`, `/stop`, `/next`, `/previous` and `GET /status` work the same way. `python tests\run_all.py` runs the automated tests. They need Windows, but no phone or TV. GitHub builds and tests the app on every push.
 
 ## Security
 
 - The listener answers only the phone's IP address, and only with the right token. The firewall rule blocks everyone else before that.
 - The app works only on the Wi-Fi where the laptop is, and sends the token only after the laptop has proved that it knows it.
-- The token travels over plain HTTP, so your Wi-Fi password is what keeps it private. All it can do is start and stop the mirror.
+- The token travels over plain HTTP, so your Wi-Fi password is what keeps it private. All it can do is start and stop the mirror and switch windows.
 - The app asks for no access to your location, files or screen. Its settings can only be changed in the app and over adb.
 - Wireless adb is the bigger door. While it is on, anyone on your Wi-Fi can ask to connect, and the phone shows a prompt. Never approve one you didn't expect. Restarting the phone turns it off.
 - `config.ini` holds the token and is never committed.

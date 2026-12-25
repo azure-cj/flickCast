@@ -14,10 +14,14 @@ phone_ip = 192.168.1.20
 port = 8765
 
 [laptop]
-# Which monitor is the TV: auto, part of its name such as LG, or a number from
-# "listener.py displays". Numbers change when a display is added or removed.
-tv_display = auto
-# Shortest time between two changes, on top of the app's own 4 seconds.
+# Where the phone's screen opens: laptop, tv, part of a monitor's name such as LG,
+# or a number from "listener.py displays". Numbers change when a display is added
+# or removed. "tv" is the monitor on HDMI.
+screen = laptop
+# After the last flick to the left or right, the highlighted window opens this
+# many seconds later.
+pick_after_seconds = 1.5
+# Shortest time between two changes, on top of the app's own 2.5 seconds.
 cooldown_seconds = 2
 # Ask the phone over adb whether its screen is on, and ignore the flick if not.
 require_screen_on = yes
@@ -28,7 +32,7 @@ start_timeout_seconds = 12
 # Extra scrcpy options. "scrcpy --help" lists them all.
 # As set here, the laptop's mouse, keyboard and clipboard don't reach the phone.
 # Drop those three options if you want to control the phone from the laptop.
-scrcpy_args = --max-size=1920 --max-fps=60 --video-bit-rate=8M --background-color=000 --always-on-top --disable-screensaver --keep-active --keyboard=disabled --mouse=disabled --no-clipboard-autosync
+scrcpy_args = --max-size=1920 --max-fps=60 --video-bit-rate=8M --background-color=000 --disable-screensaver --keep-active --keyboard=disabled --mouse=disabled --no-clipboard-autosync
 # "listener.py pair" fills this in. It is how the laptop knows your phone on USB.
 phone_serial =
 adb_port = 5555

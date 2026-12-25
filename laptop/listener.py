@@ -1,9 +1,9 @@
-"""flickCast listener: turns a flick on the phone into a mirror on the TV.
+"""flickCast listener: turns a flick on the phone into a mirror on the laptop or a TV.
 
     python listener.py init       create config.ini with a random token
     python listener.py pair       set up wireless adb, phone on a USB cable
-    python listener.py displays   show the monitors and which one is the TV
-    python listener.py check      test the TV and phone without starting anything
+    python listener.py displays   show the monitors and which one it uses
+    python listener.py check      test the screen and phone without starting anything
     python listener.py phone-log  show what the app on the phone saw and did
     python listener.py serve      wait for flicks (what runs at login)
 """
@@ -28,6 +28,7 @@ from pathlib import Path
 
 import displays
 from adb import Adb, AdbError
+from desktop import ListError, WindowList
 from player import Player, PlayerError
 from settings import (
     DEFAULT_CONFIG, EXAMPLE_CONFIG, ROOT, ConfigError,
@@ -94,19 +95,21 @@ def build_adb(parser):
 
 
 class Caster:
-    def __init__(self, adb, player, tv_display="auto", require_screen_on=True,
-                 cooldown=2.0, start_timeout=12.0, find_displays=displays.list_displays):
+    def __init__(self, adb, player, screen="laptop", require_screen_on=True,
+                 cooldown=2.0, start_timeout=12.0, find_displays=displays.list_displays,
+                 windows=None):
         self.adb = adb
         self.player = player
-        self.tv_display = tv_display
+        self.screen = screen
         self.require_screen_on = require_screen_on
         self.cooldown = cooldown
         self.start_timeout = start_timeout
         self.find_displays = find_displays
+        self.windows = windows or WindowList()
         self._lock = threading.Lock()  # one flick at a time; a second one is refused
         self._adb_lock = threading.Lock()  # a flick waits for the background check
         self._last_change = float("-inf")
-        self.tv_check_seconds = 2.0
+        self.screen_check_seconds = 2.0
         self._session = 0
 
     @property
@@ -126,7 +129,7 @@ class Caster:
                 action = "stop" if running else "start"
             if action == "start":
                 if running:
-                    return "Already on the TV."
+                    return "Already showing."
                 message = self._start(from_phone)
             else:
                 if not running:
@@ -137,55 +140,69 @@ class Caster:
         finally:
             self._lock.release()
 
+    def move(self, forward):
+        """Go to the next or previous window of the laptop, while the phone is showing."""
+        if self._lock.locked():
+            raise ToggleError(409, "Still working on the last flick.")
+        if not self.player.is_running():
+            raise ToggleError(409, "The phone is not showing on the laptop.")
+        try:
+            self.windows.move(forward)
+        except ListError as err:
+            raise ToggleError(502, str(err)) from err
+        return "Next window." if forward else "Previous window."
+
     def _start(self, from_phone):
         began = time.monotonic()
         try:
-            tv = displays.pick_tv(self.find_displays(), self.tv_display)
+            screen = displays.pick_screen(self.find_displays(), self.screen)
             with self._adb_lock:
                 wakefulness = self.adb.ensure_connected(phone_is_here=from_phone)
             if self.require_screen_on and wakefulness != "Awake":
                 raise ToggleError(409, "Ignored: the phone's screen is off.")
             connected = time.monotonic()
-            self.player.start(self.adb.serial, tv, self.start_timeout)
+            self.player.start(self.adb.serial, screen, self.start_timeout)
         except (displays.DisplayError, AdbError, PlayerError) as err:
             raise ToggleError(502, str(err)) from err
-        self.watch_tv()
+        self.watch_screen()
         done = time.monotonic()
         log.info("Mirror on %s after %.1f s (adb %.1f s, scrcpy %.1f s)",
-                 tv.name, done - began, connected - began, done - connected)
-        return f"Now showing on {tv.name}."
+                 screen.name, done - began, connected - began, done - connected)
+        return f"Now showing on {'the laptop' if screen.internal else screen.name}."
 
-    def watch_tv(self):
-        """Keep an eye on the TV for as long as the open mirror lasts."""
+    def watch_screen(self):
+        """Keep an eye on the monitor for as long as the open mirror lasts."""
         self._session += 1
-        threading.Thread(target=self._stop_if_tv_goes, args=(self._session,), daemon=True).start()
+        threading.Thread(target=self._stop_if_screen_goes, args=(self._session,), daemon=True).start()
 
-    def _stop_if_tv_goes(self, session):
-        """Windows moves windows of a missing TV to the laptop's screen. Close it instead."""
+    def _stop_if_screen_goes(self, session):
+        """Windows moves windows of a missing monitor to another one. Close it instead."""
         missed = 0
         while missed < 2:  # one bad reading can be the layout changing
-            time.sleep(self.tv_check_seconds)
+            time.sleep(self.screen_check_seconds)
             if self._session != session or self.state == "stopped":
                 return
             try:
                 shown = self.find_displays()
             except displays.DisplayError:
-                continue  # a locked laptop says nothing about the TV
-            missed = missed + 1 if self._left_the_tv(shown) else 0
+                continue  # a locked laptop says nothing about its monitors
+            missed = missed + 1 if self._left_the_screen(shown) else 0
         with self._lock:
             if self._session != session:
                 return
-            log.warning("The TV was turned off, closing the mirror")
+            log.warning("The mirror's screen was turned off, closing the mirror")
             try:
                 self.player.stop()
             except PlayerError as err:
                 log.error("%s", err)
 
-    def _left_the_tv(self, shown):
+    def _left_the_screen(self, shown):
         try:
-            tv = displays.pick_tv(shown, self.tv_display)
+            screen = displays.pick_screen(shown, self.screen)
         except displays.DisplayError:
             return True
+        if screen.internal:
+            return False  # then only the user can have moved it
         rect = self.player.window_rect()
         if rect is None:
             return False
@@ -193,7 +210,7 @@ class Caster:
         # minimised window is on no display at all. Neither is a reason to stop.
         x, y = (rect[0] + rect[2]) // 2, (rect[1] + rect[3]) // 2
         return any(
-            d.x <= x < d.x + d.width and d.y <= y < d.y + d.height for d in shown if d is not tv
+            d.x <= x < d.x + d.width and d.y <= y < d.y + d.height for d in shown if d is not screen
         )
 
     def _stop(self):
@@ -201,6 +218,7 @@ class Caster:
         # is still the right thing to do.
         if self.require_screen_on and self.adb.wakefulness(timeout=1) in ("Asleep", "Dozing"):
             raise ToggleError(409, "Ignored: the phone's screen is off.")
+        self.windows.pick()  # or the list would stay open
         try:
             self.player.stop()
         except PlayerError as err:
@@ -227,6 +245,9 @@ class Caster:
 # --- HTTP -------------------------------------------------------------------
 
 
+UNKNOWN_ADDRESS = "Unknown address. Use /toggle, /start, /stop, /next, /previous or /status."
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "flickCast"
     sys_version = ""
@@ -235,13 +256,16 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self._allowed():
             return
-        action = {"/toggle": "toggle", "/start": "start", "/stop": "stop"}.get(self.path)
-        if action is None:
-            self._reply(404, False, "Unknown address. Use /toggle, /start, /stop or /status.")
-            return
+        action = self.path[1:]
+        caster = self.server.caster
         try:
-            from_phone = self.client_address[0] == self.server.caster.adb.phone_ip
-            message = self.server.caster.handle(action, from_phone)
+            if action in ("toggle", "start", "stop"):
+                message = caster.handle(action, self.client_address[0] == caster.adb.phone_ip)
+            elif action in ("next", "previous"):
+                message = caster.move(forward=action == "next")
+            else:
+                self._reply(404, False, UNKNOWN_ADDRESS)
+                return
         except ToggleError as err:
             log.warning("%s: %s", action, err)
             self._reply(err.status, False, str(err))
@@ -261,7 +285,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/status":
             self._reply(200, True, "Listener is running.")
         else:
-            self._reply(404, False, "Unknown address. Use /toggle, /start, /stop or /status.")
+            self._reply(404, False, UNKNOWN_ADDRESS)
 
     def _prove(self, nonce):
         """Show the phone that this is its laptop. It sends the token only after that."""
@@ -458,8 +482,8 @@ def cmd_displays(args):
     found = displays.list_displays()
     for display in found:
         print(display.describe())
-    wanted = parser.get("laptop", "tv_display", fallback="auto") if parser else "auto"
-    print(f"\nTV: {displays.pick_tv(found, wanted).describe()}")
+    wanted = parser.get("laptop", "screen", fallback="laptop") if parser else "laptop"
+    print(f"\nThe mirror opens on: {displays.pick_screen(found, wanted).describe()}")
 
 
 def cmd_check(args):
@@ -467,13 +491,13 @@ def cmd_check(args):
     require_token(parser)
     failed = False
     try:
-        tv = displays.pick_tv(
-            displays.list_displays(), parser.get("laptop", "tv_display", fallback="auto")
+        screen = displays.pick_screen(
+            displays.list_displays(), parser.get("laptop", "screen", fallback="laptop")
         )
-        print(f"TV     OK    {tv.describe()}")
+        print(f"Screen OK    {screen.describe()}")
     except displays.DisplayError as err:
         failed = True
-        print(f"TV     FAIL  {err}")
+        print(f"Screen FAIL  {err}")
     try:
         print(f"scrcpy OK    {find_program('scrcpy', parser.get('laptop', 'scrcpy_path', fallback=''))}")
         adb = build_adb(parser)
@@ -508,10 +532,11 @@ def make_server(parser, local_test=False):
     )
     caster = Caster(
         adb, player,
-        tv_display=laptop.get("tv_display", "auto"),
+        screen=laptop.get("screen", "laptop"),
         require_screen_on=laptop.getboolean("require_screen_on", True),
         cooldown=number(parser, "laptop", "cooldown_seconds", 2),
         start_timeout=number(parser, "laptop", "start_timeout_seconds", 12),
+        windows=WindowList(number(parser, "laptop", "pick_after_seconds", 1.5)),
     )
     host, allowed = ("127.0.0.1", {"127.0.0.1"}) if local_test else ("0.0.0.0", {adb.phone_ip})
     port = int(number(parser, "shared", "port", 8765))
@@ -533,7 +558,7 @@ def cmd_serve(args):
 
     if server.caster.player.is_running():
         log.info("The mirror is still open from before")
-        server.caster.watch_tv()
+        server.caster.watch_screen()
 
     def warm_up():
         try:
