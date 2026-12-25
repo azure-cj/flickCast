@@ -1,3 +1,6 @@
-# Termux needs Unix line endings, whatever git does on Windows.
+# Termux needs Unix line endings. Using them everywhere keeps it simple.
 phone/** text eol=lf
 config.example text eol=lf
+laptop/** text eol=lf
+shared/** text eol=lf
+tests/** text eol=lf
