@@ -15,7 +15,7 @@ import kotlin.math.sqrt
 private val RATES = listOf(0.0125, 0.02, 0.04)
 private const val RUNS = 400
 
-/** Against simulated motion. Nobody has recorded real sideways flicks yet. */
+/** Against simulated motion. [strongFlicks] is made like real flicks that the first version missed. */
 class SideFlicksTest {
     private fun sides(samples: List<Sample>): List<Side> {
         val detector = SideFlicks()
@@ -78,6 +78,15 @@ class SideFlicksTest {
     fun `a pull back before a far flick is not one either`() = assertCaught(0.95, make = ::farTwist)
 
     @Test
+    fun `catches strong flicks that begin with a swing the other way`() = assertCaught(0.95, make = ::strongFlicks)
+
+    @Test
+    fun `also in landscape`() = assertCaught(0.95) { rng, every ->
+        val motion = strongFlicks(rng, every)
+        Motion(motion.samples.rolled(90.0 * rng.side().sign), motion.sides, motion.end)
+    }
+
+    @Test
     fun `catches three flicks in a row`() = assertCaught(0.95, make = ::flickThreeTimes)
 
     @Test
@@ -111,7 +120,6 @@ class SideFlicksTest {
         assertNone("in one go", make = ::toLandscape)
         assertNone("in two steps", make = ::landscapeInSteps)
         assertNone("and back", make = ::landscapeAndBack)
-        assertNone("and settling in", make = ::landscapeSettlingIn)
         assertNone("with a slipping grip", make = ::landscapeSlipping)
     }
 
@@ -123,6 +131,8 @@ class SideFlicksTest {
     @Test
     fun `wild movement hardly ever counts`() {
         for ((name, make) in WILD_HANDLING) assertNone(name, most = RUNS / 50, make = make)
+        // In under 0.16 s it looks like a flick. Asking for a swing first would miss half of the quick ones in a row.
+        assertNone("to landscape in a snap, and settling in", most = RUNS / 100, make = ::landscapeSettlingIn)
         assertNone("ten seconds of gesturing", most = RUNS / 4, make = ::gesturing)
     }
 
@@ -134,7 +144,7 @@ class SideFlicksTest {
 
     @Test
     fun `a flick to a side is not a forward one`() {
-        for (make in listOf(::flickThreeTimes, ::flickBothWays)) for (every in RATES) for (seed in 0 until RUNS) {
+        for (make in listOf(::flickThreeTimes, ::flickBothWays, ::strongFlicks)) for (every in RATES) for (seed in 0 until RUNS) {
             val samples = make(seeded(seed), every).samples
             for (limits in listOf(Thresholds(), Thresholds().withPeak(10.5))) {
                 val detector = Detector(limits)
@@ -320,6 +330,29 @@ private fun gentleFlickFirst(rng: Random, every: Double): Motion {
         start = end + 0.03 + back + 0.15
     }
     return Motion(simulate(rng, tilt, pulses, 4.2, every), List(2) { side }, end)
+}
+
+/** Four the same way every 0.7 s or so. The hand swings out slowly first, and comes back only for the next one. */
+private fun strongFlicks(rng: Random, every: Double): Motion {
+    val side = rng.side()
+    val tilt = rng.between(20.0, 85.0)
+    val mix = rng.between(-15.0, 15.0)
+    val pulses = mutableListOf<Pulse>()
+    var out = rng.between(40.0, 90.0)
+    var start = 1.2
+    var end = start
+    repeat(4) {
+        val angle = rng.between(75.0, 130.0)
+        val duration = rng.between(0.1, 0.14)
+        val slow = bell(out, 1.0) / rng.between(3.3, 5.0)
+        pulses += sideways(start, slow, -side.sign, mix, bell(out, slow))
+        end = start + slow + duration
+        pulses += sideways(start + slow, duration, side.sign, mix, bell(angle, duration))
+        out = angle * rng.between(0.85, 1.0)
+        start = end + rng.between(0.1, 0.2)
+    }
+    pulses += sideways(start, 0.5, -side.sign, mix, bell(out, 0.5))
+    return Motion(simulate(rng, tilt, pulses, start + 1.2, every), List(4) { side }, end)
 }
 
 /** The forearm twists far, after a clear pull back. */

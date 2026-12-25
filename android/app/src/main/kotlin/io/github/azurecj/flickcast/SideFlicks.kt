@@ -4,6 +4,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
+import kotlin.math.sign
 import kotlin.math.withSign
 
 /** [sign] is that of the rotation: to the left is counterclockwise for the user. */
@@ -15,7 +16,8 @@ enum class Side(val sign: Int) { LEFT(1), RIGHT(-1) }
  * For one to the left, the top edge tips to the left like a windscreen wiper, or the forearm turns
  * so that the screen faces left, or both. If the two disagree, the stronger one decides.
  *
- * A flick is one short turn, and then the hand comes back. Other movement fails one of these tests:
+ * A flick is one short turn, and then the hand comes back. If the turn is so fast and so far that
+ * it can't be anything else, it counts before that. Other movement fails one of these tests:
  *
  *     turning to landscape    it stays there
  *     showing it to someone   slower, and it stays there
@@ -32,6 +34,9 @@ class SideFlicks {
 
     /** Degrees the hand is out to the left of where it last rested. To the right it is negative. */
     private var out = 0.0
+
+    /** The fastest it moved on the way there. */
+    private var outPeak = 0.0
     private var movedAt = Double.NEGATIVE_INFINITY
     private var turn: Turn? = null
     private var pending: Turn? = null
@@ -40,8 +45,11 @@ class SideFlicks {
     /** Why the latest turn was not a flick. */
     var lastReason = ""
 
-    /** One turn to a side. Before it, the hand was out to the other side by [outBefore] degrees. */
-    private class Turn(val side: Side, val outBefore: Double) {
+    /**
+     * One turn to a side. Before it, the hand was out to the other side by [outBefore] degrees, and
+     * went there at up to [peakBefore] rad/s.
+     */
+    private class Turn(val side: Side, val outBefore: Double, val peakBefore: Double) {
         var end = 0.0
         var peak = 0.0
         var angle = 0.0
@@ -52,8 +60,17 @@ class SideFlicks {
         /** Degrees the hand has come back since. */
         var back = 0.0
 
+        /** Too fast and too far for anything but a flick. */
+        var snap = false
+
+        /** How long a smooth turn this far and this fast takes. A slow sensor blurs the start and the end. */
+        val seconds get() = Math.toRadians(angle) / peak * PI / 2
+
+        /** Taking a swing goes slowly to the other side first. A hand swings back about as fast as it went. */
+        val tookSwing get() = outBefore >= SWING_BACK * angle && peak >= TAKING_A_SWING * peakBefore
+
         /** Whether this is the hand swinging back. After a mere pull back, a flick goes much further than that. */
-        val swingsBack get() = outBefore >= SWING_BACK * angle
+        val swingsBack get() = outBefore >= SWING_BACK * angle && !tookSwing
 
         fun add(was: Double, speed: Double, rotation: Double, step: Double) {
             angle += Math.toDegrees((max(was * side.sign, 0.0) + max(speed * side.sign, 0.0)) / 2 * step)
@@ -95,26 +112,31 @@ class SideFlicks {
             current.add(was, speed, rotation, step)
             if (side != current.side) {
                 current.end = sample.t
+                current.snap = current.angle > LANDSCAPE && current.seconds <= SNAP
                 done = current
                 turn = null
             }
         }
-        if (side != null) {
-            movedAt = sample.t
-            if (turn == null) turn = Turn(side, -out * side.sign).apply { add(was, speed, rotation, step) }
-        }
+        if (side != null) movedAt = sample.t
         // Flick or not, the hand will swing back, unless it has stayed there for a while.
+        val outWas = out
         out = if (sample.t - movedAt > HOLD) 0.0 else out + moved
+        outPeak = max(if (out * outWas > 0) outPeak else 0.0, speed * sign(out))
         if (done != null) {
-            out = when {
+            if (!done.swingsBack) {
                 // Counted from where the turn began, whatever was pulled back before it.
-                !done.swingsBack -> done.side.sign * max(out * done.side.sign, done.angle)
-                done.angle >= SWING_BACK * done.outBefore -> 0.0 // back, or near enough
-                else -> out
+                outPeak = if (out * done.side.sign > 0) max(outPeak, done.peak) else done.peak
+                out = done.side.sign * max(out * done.side.sign, done.angle)
+            } else if (done.angle >= SWING_BACK * done.outBefore) {
+                out = 0.0 // back, or near enough
             }
+        }
+        if (side != null && turn == null) {
+            turn = Turn(side, (moved - out) * side.sign, outPeak).apply { add(was, speed, rotation, step) }
         }
         if (flick != null) flick.back = max(0.0, flick.back - moved * flick.side.sign)
 
+        if (done != null && done.tookSwing) blockedUntil = Double.NEGATIVE_INFINITY // no one shakes like that
         if (sample.t < blockedUntil) {
             if (side != null) blockedUntil = sample.t + SHAKE_PAUSE
             return null
@@ -139,6 +161,10 @@ class SideFlicks {
                 pending = null
                 return flick.side
             }
+            waited >= WATCH && flick.snap && (turn?.peak ?: 0.0) <= flick.peak / 2 -> {
+                pending = null
+                return flick.side
+            }
             waited >= (if (flick.angle > LANDSCAPE) LANDSCAPE_HOLD else HOLD) -> lastReason = "turned and stayed there"
             else -> return null
         }
@@ -154,6 +180,7 @@ class SideFlicks {
         pending = null
         blockedUntil = Double.NEGATIVE_INFINITY
         lastReason = ""
+        outPeak = 0.0
     }
 
     /** Sideways rotation, positive to the left. In landscape, another edge of the phone points up. */
@@ -169,16 +196,14 @@ class SideFlicks {
 
     /** Why this turn is not a flick, or "" if it is one so far. */
     private fun reject(turn: Turn): String {
-        // How long a smooth turn this far and this fast takes. A slow sensor blurs the start and the end.
-        val seconds = Math.toRadians(turn.angle) / turn.peak * PI / 2
         return when {
             turn.peak < PEAK -> "too gentle (${turn.peak.show(1)} of ${PEAK.show(1)} rad/s)"
-            seconds > LONGEST -> "too slow (${(seconds * 1000).show()} ms)"
+            turn.seconds > LONGEST -> "too slow (${(turn.seconds * 1000).show()} ms)"
             turn.angle < MIN_ANGLE -> "turned ${turn.angle.show()} degrees"
             turn.angle < SHARE * turn.total -> "wrong direction (${(turn.angle / turn.total * 100).show()}% sideways)"
             turn.swingsBack -> "swinging back"
-            // Lying flat, upside down or face down.
-            max(abs(gravity.x), abs(gravity.y)) < 2.0 || gravity.y < -5.0 || gravity.z < -3.0 ->
+            // Lying flat, unless it is that clear, or upside down or face down.
+            !turn.snap && max(abs(gravity.x), abs(gravity.y)) < 2.0 || gravity.y < -5.0 || gravity.z < -3.0 ->
                 "not held upright, facing you"
             else -> ""
         }
@@ -219,6 +244,12 @@ class SideFlicks {
         /** Further than this many degrees may be a turn to landscape, so the hand must come back sooner. */
         const val LANDSCAPE = 72.0
         const val LANDSCAPE_HOLD = 0.35
+
+        /** Unless the turn took no more than this many seconds. Real wide flicks took 0.10 to 0.15. */
+        const val SNAP = 0.15
+
+        /** This many times faster than the hand went out is a flick after taking a swing. */
+        const val TAKING_A_SWING = 2.5
 
         /** Below this rotation, and this far from plain gravity, the readings tell how it is held. */
         const val STILL = 1.5
