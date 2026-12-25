@@ -174,6 +174,8 @@ class Detector(private val limits: Thresholds) {
         burstStart = null
         lastReason = reject(burst)
         if (lastReason.isEmpty()) pending = burst
+        // More may follow, as in shaking.
+        if (lastReason == SWINGING_BACK) blockedUntil = sample.t + SHAKE_PAUSE
         return null
     }
 
@@ -219,7 +221,7 @@ class Detector(private val limits: Thresholds) {
         burst.share < limits.axisShare -> "wrong direction (${(burst.share * 100).show()}% around ${limits.axis})"
         burst.jolt < limits.minJolt -> "no jolt (${burst.jolt.show(1)} of ${limits.minJolt.show(1)} m/s²)"
         burst.calm > limits.calmRotation -> "already moving before it"
-        burst.windUp >= burst.peak -> "swinging back from the other way"
+        burst.windUp >= burst.peak -> SWINGING_BACK
         !burst.upright -> "not held upright, facing you"
         else -> ""
     }
@@ -252,6 +254,8 @@ class Detector(private val limits: Thresholds) {
         /** A flick often starts with a small pull back. */
         const val WIND_UP = 0.30
         const val CALM_WINDOW = 0.40
+
+        const val SWINGING_BACK = "swinging back from the other way"
 
         /** After shaking, wait for this long without a burst. */
         const val SHAKE_PAUSE = 0.80

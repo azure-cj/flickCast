@@ -147,6 +147,8 @@ class Detector:
         self.last_reason = self.reject(burst)
         if not self.last_reason:
             self.pending = burst
+        elif self.last_reason == "swinging back from the other way":
+            self.blocked_until = sample.t + self.SHAKE_PAUSE
         return None
 
     def measure(self, start, end):
