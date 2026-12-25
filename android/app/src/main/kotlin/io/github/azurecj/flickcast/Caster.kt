@@ -19,8 +19,10 @@ class Caster(private val app: App) {
     fun toggle(byFlick: Boolean) {
         val now = app.state.value
         val pairing = now.pairing ?: return
-        if (now.sending || SystemClock.elapsedRealtime() < readyAt) {
+        // A tap is deliberate, so only the laptop's shorter cooldown applies to it.
+        if (now.sending || byFlick && SystemClock.elapsedRealtime() < readyAt) {
             app.note("Ignored: too soon after the last one")
+            if (byFlick) app.addMovement("Ignored: too soon after the last one", false)
             return
         }
         val home = now.home
@@ -56,7 +58,8 @@ class Caster(private val app: App) {
             it.copy(sending = false, answer = Event(System.currentTimeMillis(), reply.message, reply.ok))
         }
         buzz(if (reply.ok) 80 else 400)
-        // The button shows the answer on the screen it is on.
+        // The button shows the answer on the screen it is on. A toast has room for two lines, and
+        // the notification has the full text.
         if (byFlick && !reply.ok) Toast.makeText(app, reply.message, Toast.LENGTH_LONG).show()
     }
 

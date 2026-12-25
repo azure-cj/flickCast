@@ -9,6 +9,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.InetAddress
 import java.net.ServerSocket
+import java.net.Socket
+import java.net.SocketException
 import java.util.Collections
 import javax.net.SocketFactory
 import kotlin.concurrent.thread
@@ -72,6 +74,19 @@ class LaptopTest {
         server.close()
         assertTrue(laptop().toggle().message.contains("flickCast is not running there"))
         assertTrue(laptop("192.0.2.77").toggle().message.contains("changed from 192.0.2.50 to 192.0.2.77"))
+    }
+
+    @Test
+    fun `explains a VPN that is in the way`() {
+        val blocked = object : SocketFactory() {
+            override fun createSocket(): Socket =
+                throw SocketException("Binding socket to network 101 failed: EPERM (Operation not permitted)")
+            override fun createSocket(host: String, port: Int) = createSocket()
+            override fun createSocket(host: String, port: Int, from: InetAddress, fromPort: Int) = createSocket()
+            override fun createSocket(host: InetAddress, port: Int) = createSocket()
+            override fun createSocket(host: InetAddress, port: Int, from: InetAddress, fromPort: Int) = createSocket()
+        }
+        assertTrue("VPN" in Laptop(pairing, blocked, pairing.phoneIp).toggle().message)
     }
 
     @Test

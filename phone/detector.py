@@ -35,7 +35,7 @@ class Thresholds:
     axis: str = "-x"
     peak_rotation: float = 7.0      # rad/s the burst must reach
     start_rotation: float = 3.0     # rad/s where a burst starts and ends
-    max_duration_ms: float = 350    # longest burst
+    max_duration_ms: float = 300    # longest burst
     min_angle: float = 20           # degrees turned during the burst
     max_angle: float = 165          # generous: few readings make this a rough estimate
     axis_share: float = 0.7         # how much of the rotation is around the axis
@@ -197,6 +197,8 @@ class Detector:
             return f"no jolt ({burst.jolt:.1f} of {t.min_jolt:g} m/s2)"
         if burst.calm > t.calm_rotation:
             return "already moving before it"
+        if max((-self.along(s) for s in self.samples if burst.start - self.WIND_UP <= s.t < burst.start), default=0) >= burst.peak:
+            return "swinging back from the other way"
         if not burst.upright:
             return "not held upright, facing you"
         return ""

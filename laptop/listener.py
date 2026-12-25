@@ -400,8 +400,10 @@ def cmd_pair(args):
         if not adb.wait_for_approval():
             raise
     print("Wireless adb works.")
-    send_to_app(adb, ready[0], load(args.config))
-    print("You can unplug the cable.")
+    # The USB link may still be coming back after the restart.
+    send_to_app(adb, adb.serial, load(args.config))
+    print("You can unplug the cable. Now run laptop\\install.ps1, also if you did before: until then "
+          "the listener and the firewall keep using the old settings.")
 
 
 def app_uri(what):
@@ -409,7 +411,9 @@ def app_uri(what):
 
 
 def require_app(adb, link):
-    _, installed = adb.run("-s", link, "shell", "pm", "path", APP, timeout=10)
+    code, installed = adb.run("-s", link, "shell", "pm", "path", APP, timeout=10)
+    if code is None or (code and installed):  # a missing app gives no output at all
+        raise AdbError(adb.explain(installed))
     if not installed.startswith("package:"):
         raise AdbError(f"The flickCast app is not on the phone. Install it from {APP_DOWNLOAD} and run this again.")
 

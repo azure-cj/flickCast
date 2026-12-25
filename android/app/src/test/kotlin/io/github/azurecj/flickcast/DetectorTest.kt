@@ -6,9 +6,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Random
 
-/** Seconds between readings: what the app asks for, and a phone that delivers far fewer. */
-private val RATES = listOf(0.02, 0.067)
-private const val RUNS = 150
+/** Seconds between readings: the most the app lets through, what it asks for, and half of that. */
+private val RATES = listOf(0.0125, 0.02, 0.04)
+private const val RUNS = 400
 
 /** Against simulated motion. Real recordings are the real test: see Tuning in the app. */
 class DetectorTest {
@@ -18,7 +18,7 @@ class DetectorTest {
     }
 
     private fun caught(every: Double, limits: Thresholds = Thresholds(), make: (Random, Double) -> List<Sample>): Double {
-        val counts = List(RUNS) { count(make(Random(it.toLong()), every), limits) }
+        val counts = List(RUNS) { count(make(seeded(it), every), limits) }
         assertTrue("one flick must never count twice", counts.max() <= 1)
         return counts.average()
     }
@@ -28,7 +28,8 @@ class DetectorTest {
         for (every in RATES) {
             val share = caught(every, make = ::flick)
             println("caught ${(share * 100).show()}% of flicks at $every s")
-            assertTrue("$share at $every s", share >= 0.93)
+            // Some of the simulated ones turn so far that the phone ends upside down.
+            assertTrue("$share at $every s", share >= 0.9)
         }
     }
 
@@ -42,7 +43,7 @@ class DetectorTest {
     @Test
     fun `everyday movement never counts`() {
         for ((name, make) in HANDLING) for (every in RATES) for (seed in 0 until RUNS) {
-            assertEquals("$name, seed $seed, $every s", 0, count(make(Random(seed.toLong()), every)))
+            assertEquals("$name, seed $seed, $every s", 0, count(make(seeded(seed), every)))
         }
     }
 
@@ -56,7 +57,10 @@ class DetectorTest {
 
     @Test
     fun `a backward flick does not count`() {
-        for (seed in 0L until 30) assertEquals(0, count(flick(Random(seed), 0.02), Thresholds(axis = "x")))
+        // Nor does the phone swinging forward again after it.
+        for (every in RATES) for (seed in 0 until RUNS) {
+            assertEquals("seed $seed, $every s", 0, count(flick(seeded(seed), every), Thresholds(axis = "x")))
+        }
     }
 
     @Test

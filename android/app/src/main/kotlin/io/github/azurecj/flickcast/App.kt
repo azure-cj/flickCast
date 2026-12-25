@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import android.net.Network
 import android.os.PowerManager
 import android.util.Log
+import android.widget.Toast
 import androidx.core.content.edit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
@@ -44,6 +45,8 @@ data class State(
     val recordedFlicks: Int = 0,
     val recordedHandlingSeconds: Int = 0,
     val suggestion: Suggestion? = null,
+    /** Why the last recording gave no suggestion. */
+    val recordingProblem: String? = null,
     val canNotify: Boolean = true,
     val canRunInBackground: Boolean = true,
     /** Some phones have their own list of apps that may start by themselves. */
@@ -51,6 +54,9 @@ data class State(
 ) {
     /** Whether the motion sensors should be on. */
     val listening get() = pairing != null && enabled && screenOn && home != null && recording == null
+
+    /** What went wrong with the latest request, until one works again. */
+    val failure get() = answer?.takeIf { !it.good }?.text
 
     val headline
         get() = when {
@@ -127,6 +133,8 @@ class App : Application() {
             from.startActivity(AUTO_START)
         } catch (err: Exception) { // missing, or not open to other apps
             note("The auto-start list did not open: ${err.message}")
+            packageManager.getLaunchIntentForPackage(AUTO_START.component!!.packageName)?.let(from::startActivity)
+            Toast.makeText(this, "In Phone Master, find Auto-start and switch flickCast on.", Toast.LENGTH_LONG).show()
         }
     }
 

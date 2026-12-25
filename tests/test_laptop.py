@@ -315,6 +315,19 @@ class PairCase(ListenerCase):
         self.assertTrue(phone["opened"].endswith("/.MainActivity"))
         self.assertNotIn(TOKEN, out)
 
+    def test_pair_does_not_need_the_usb_link_after_the_restart(self):
+        for error in ("adb.exe: device 'FAKEUSB123' not found", "error: device unauthorized."):
+            with self.subTest(error=error):
+                out = self.pair(usb_after_restart=error)
+                self.assertIn("The app has its settings", out)
+                self.assertIn("install.ps1", out)
+
+    def test_a_lost_connection_is_not_a_missing_app(self):
+        self.build({"connected": False})
+        with self.assertRaises(listener.AdbError) as ctx:
+            listener.require_app(self.caster.adb, self.caster.adb.serial)
+        self.assertNotIn("Install it", str(ctx.exception))
+
     def test_pair_explains_when_the_app_is_missing(self):
         with self.assertRaises(listener.AdbError) as ctx:
             self.pair(app=False)

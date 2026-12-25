@@ -4,6 +4,7 @@ import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sqrt
 
 const val GRAVITY = 9.81
@@ -28,7 +29,7 @@ data class Thresholds(
     /** rad/s where a burst starts and ends. */
     val startRotation: Double = 3.0,
     /** Longest burst. */
-    val maxDurationMs: Double = 350.0,
+    val maxDurationMs: Double = 300.0,
     /** Degrees turned during the burst. */
     val minAngle: Double = 20.0,
     val maxAngle: Double = 165.0,
@@ -48,6 +49,24 @@ data class Thresholds(
         require(axis in AXES) { "axis must be one of $AXES, not '$axis'" }
     }
 
+    /**
+     * For the slider. Gentler flicks are also slower and less sharp, so a lower peak loosens every
+     * limit that was stricter than usual.
+     */
+    fun withPeak(peak: Double): Thresholds {
+        val usual = Thresholds()
+        val moved = copy(peakRotation = peak, startRotation = min(usual.startRotation, 0.55 * peak))
+        if (peak >= peakRotation) return moved
+        return moved.copy(
+            maxDurationMs = max(maxDurationMs, usual.maxDurationMs),
+            minAngle = min(minAngle, usual.minAngle),
+            maxAngle = max(maxAngle, usual.maxAngle),
+            axisShare = min(axisShare, usual.axisShare),
+            minJolt = min(minJolt, usual.minJolt),
+            calmRotation = max(calmRotation, usual.calmRotation),
+        )
+    }
+
     companion object {
         val AXES = listOf("-x", "x", "-y", "y", "-z", "z")
     }
@@ -63,6 +82,8 @@ class Burst(
     val jolt: Double,
     /** Average rotation just before; the wind-up is left out. */
     val calm: Double,
+    /** Fastest rotation the other way just before it. */
+    val windUp: Double,
     /** Screen towards you, top edge up, before the burst. */
     val upright: Boolean,
 ) {
@@ -85,6 +106,7 @@ fun Double.show(decimals: Int = 0): String = String.format(Locale.US, "%.${decim
  *     putting down   slower, and then lies perfectly still
  *     tossing        weightless afterwards
  *     shaking        more than one burst
+ *     flicking back  the phone swings forward again, but slower than it went back
  *     walking        no strong burst, and no calm moment before one
  *     turning        the rotation is around another axis
  */
@@ -168,6 +190,7 @@ class Detector(private val limits: Thresholds) {
             total += (a.gyro.norm + b.gyro.norm) / 2 * dt
         }
         val calmEnd = start - WIND_UP
+        val windUp = samples.filter { it.t >= calmEnd && it.t < start }.maxOfOrNull { -along(it) } ?: 0.0
         val quiet = samples.filter { it.t >= calmEnd - CALM_WINDOW && it.t < calmEnd }
         return Burst(
             start = start,
@@ -178,6 +201,7 @@ class Detector(private val limits: Thresholds) {
             jolt = edge.maxOf { abs(it.accel.norm - GRAVITY) },
             // Nothing to go by when the readings only just started.
             calm = if (quiet.isEmpty()) Double.POSITIVE_INFINITY else quiet.map { it.gyro.norm }.average(),
+            windUp = windUp,
             upright = quiet.isNotEmpty() && heldFacingUser(quiet.averageAccel()),
         )
     }
@@ -195,6 +219,7 @@ class Detector(private val limits: Thresholds) {
         burst.share < limits.axisShare -> "wrong direction (${(burst.share * 100).show()}% around ${limits.axis})"
         burst.jolt < limits.minJolt -> "no jolt (${burst.jolt.show(1)} of ${limits.minJolt.show(1)} m/s²)"
         burst.calm > limits.calmRotation -> "already moving before it"
+        burst.windUp >= burst.peak -> "swinging back from the other way"
         !burst.upright -> "not held upright, facing you"
         else -> ""
     }

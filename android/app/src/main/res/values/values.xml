@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="icon_background">#0B3D4C</color>
-    <style name="Theme.FlickCast" parent="android:Theme.DeviceDefault.DayNight" />
+    <style name="Theme.FlickCast" parent="android:Theme.DeviceDefault.DayNight">
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+    </style>
 </resources>

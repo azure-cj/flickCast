@@ -4,6 +4,9 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
+/** Peak rotations to choose from, on the slider and for suggestions. */
+val PEAKS = 3.0..15.0
+
 /** How a set of thresholds does on the recordings. */
 data class Score(val caught: Int, val flicks: Int, val falseAlarms: Int, val handlingSeconds: Double)
 
@@ -32,10 +35,13 @@ class Tuning(private val flicks: List<List<Sample>>, private val handling: List<
         if (found.size >= 8) found = found.drop(1) // and neither should the weakest real one
 
         val weakest = found.first().peak
+        // Gentle flicks get a lower start, and so they last longer.
+        val start = min(base.startRotation, 0.4 * weakest)
+        found = flicks.mapNotNull { strongest(it, base.copy(startRotation = start)) }.filter { it.peak >= weakest }
         val calm = found.map { it.calm }.filter { it.isFinite() }
         val loose = base.copy(
-            startRotation = min(base.startRotation, 0.4 * weakest),
-            peakRotation = 0.75 * weakest,
+            startRotation = start,
+            peakRotation = (0.75 * weakest).coerceIn(PEAKS),
             maxDurationMs = max(200.0, 1.4 * found.maxOf { it.durationMs }),
             minAngle = 0.6 * found.minOf { it.angle },
             maxAngle = min(180.0, 1.3 * found.maxOf { it.angle }),
@@ -49,7 +55,7 @@ class Tuning(private val flicks: List<List<Sample>>, private val handling: List<
         var bestScore = score(best)
         for (step in 1..10) {
             if (bestScore.falseAlarms == 0) break
-            val stricter = loose.copy(peakRotation = weakest * (0.75 + 0.025 * step)).tidy()
+            val stricter = loose.copy(peakRotation = (weakest * (0.75 + 0.025 * step)).coerceIn(PEAKS)).tidy()
             val newScore = score(stricter)
             if (newScore.caught < bestScore.caught) break
             best = stricter

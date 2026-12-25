@@ -1,6 +1,7 @@
 package io.github.azurecj.flickcast
 
 import android.text.format.DateFormat
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -82,6 +83,8 @@ fun MainScreen(
             Text("flickCast", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineLarge)
             StatusCard(state, app)
             if (state.pairing != null) {
+                state.suggestion?.let { SuggestionBox(it, state.thresholds, app) }
+                state.recordingProblem?.let { ProblemBox(it, app) }
                 if (!state.canRunInBackground) {
                     Notice(
                         "Let it run in the background",
@@ -152,7 +155,9 @@ private fun StatusCard(state: State, app: App) = Section(
             Text(
                 when {
                     !state.enabled -> "Switch it on to use flicks."
-                    state.home == null -> "Flicks work on the Wi-Fi your laptop is on."
+                    state.home == null ->
+                        "Flicks work on the Wi-Fi your laptop is on. If you are on it now, connect the phone to the " +
+                            "laptop by USB and run pair and install.ps1 again."
                     else -> "Hold the phone upright and tip its top edge sharply toward the TV. Do it again to stop."
                 },
             )
@@ -194,15 +199,8 @@ private fun TuningCard(state: State, app: App) = Section {
     Slider(
         value = strength,
         onValueChange = { strength = (it * 2).roundToInt() / 2f },
-        onValueChangeFinished = {
-            app.setThresholds(
-                state.thresholds.copy(
-                    peakRotation = strength.toDouble(),
-                    startRotation = minOf(Thresholds().startRotation, 0.55 * strength),
-                ),
-            )
-        },
-        valueRange = 3f..15f,
+        onValueChangeFinished = { app.setThresholds(state.thresholds.withPeak(strength.toDouble())) },
+        valueRange = PEAKS.start.toFloat()..PEAKS.endInclusive.toFloat(),
         modifier = Modifier.semantics {
             contentDescription = "How hard to flick"
             stateDescription = "${strength.toDouble().show(1)} of 15"
@@ -226,7 +224,6 @@ private fun TuningCard(state: State, app: App) = Section {
                 "${state.recordedHandlingSeconds} seconds of everyday movement.",
         )
     }
-    state.suggestion?.let { SuggestionBox(it, app) }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (state.recordedFlicks > 0 || state.recordedHandlingSeconds > 0) {
             TextButton(app.recorder::deleteAll) { Text("Delete recordings") }
@@ -239,23 +236,44 @@ private fun TuningCard(state: State, app: App) = Section {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SuggestionBox(suggestion: Suggestion, app: App) = Section(
-    CardDefaults.cardColors(
-        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-    ),
-) {
-    Title("New settings from your recordings")
-    Text("Now: ${describe(suggestion.before)}")
-    Text("New: ${describe(suggestion.after)}")
+private fun SuggestionBox(suggestion: Suggestion, current: Thresholds, app: App) = ResultBox {
+    val better = suggestion.thresholds != current
+    if (better) {
+        Title("New settings from your recordings")
+        Text("Now: ${describe(suggestion.before)}")
+        Text("New: ${describe(suggestion.after)}")
+    } else {
+        Title("No better settings found")
+        Text("Your settings: ${describe(suggestion.after)}")
+    }
+    if (suggestion.after.handlingSeconds == 0.0) {
+        Text("Not checked for false alarms yet. Record everyday movement to check.")
+    }
     if (suggestion.weak > 0) {
         Text("Left out: ${suggestion.weak} flicks that were missing or much weaker than the rest.")
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button({ app.setThresholds(suggestion.thresholds) }) { Text("Use the new settings") }
-        OutlinedButton(app.recorder::dismissSuggestion) { Text("Keep the old ones") }
+        if (better) Button({ app.setThresholds(suggestion.thresholds) }) { Text("Use the new settings") }
+        OutlinedButton(app.recorder::dismissResult) { Text(if (better) "Keep the old ones" else "OK") }
     }
 }
+
+@Composable
+private fun ProblemBox(problem: String, app: App) = ResultBox {
+    Title("No settings from this recording")
+    Text(problem)
+    OutlinedButton(app.recorder::dismissResult) { Text("OK") }
+}
+
+/** Right below the status, because the screen starts at the top after a recording. */
+@Composable
+private fun ResultBox(content: @Composable ColumnScope.() -> Unit) = Section(
+    CardDefaults.cardColors(
+        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+    ),
+    content,
+)
 
 private fun describe(score: Score): String {
     val caught = "catches ${score.caught} of ${score.flicks} flicks"
@@ -279,6 +297,7 @@ private fun time(at: Long): String = DateFormat.getTimeFormat(LocalContext.curre
 @Composable
 fun RecordingScreen(cue: Cue, onCancel: () -> Unit) {
     val view = LocalView.current
+    BackHandler(onBack = onCancel)
     DisposableEffect(view) {
         view.keepScreenOn = true
         onDispose { view.keepScreenOn = false }
@@ -289,7 +308,7 @@ fun RecordingScreen(cue: Cue, onCancel: () -> Unit) {
         color = if (cue.now) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
     ) {
         Column(
-            Modifier.safeDrawingPadding().padding(32.dp),
+            Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(32.dp),
             verticalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterVertically),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {

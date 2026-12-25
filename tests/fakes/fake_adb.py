@@ -25,6 +25,8 @@ def finish(text, code=0):
 
 
 command = args[0]
+if serial == "FAKEUSB123" and phone["listening"] and phone.get("usb_after_restart"):
+    finish(phone["usb_after_restart"], 1)
 if command == "start-server":
     finish("")
 if command == "devices":

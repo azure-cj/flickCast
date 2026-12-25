@@ -1,6 +1,6 @@
 package io.github.azurecj.flickcast
 
-import android.Manifest
+import android.Manifest.permission.POST_NOTIFICATIONS
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.os.Bundle
@@ -16,9 +16,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 class MainActivity : ComponentActivity() {
     private val app get() = application as App
 
+    private var refusedBefore = false
+
     private val askToNotify = registerForActivityResult(RequestPermission()) { allowed ->
         // After two refusals Android no longer asks, and only the settings page is left.
-        if (!allowed) {
+        if (!allowed && !refusedBefore && !shouldShowRequestPermissionRationale(POST_NOTIFICATIONS)) {
             startActivity(
                 Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName),
             )
@@ -38,7 +40,10 @@ class MainActivity : ComponentActivity() {
                     MainScreen(
                         state,
                         app,
-                        onAllowNotifications = { askToNotify.launch(Manifest.permission.POST_NOTIFICATIONS) },
+                        onAllowNotifications = {
+                            refusedBefore = shouldShowRequestPermissionRationale(POST_NOTIFICATIONS)
+                            askToNotify.launch(POST_NOTIFICATIONS)
+                        },
                         onAllowBackground = ::askForBackground,
                         onAllowAutoStart = { app.openAutoStart(this) },
                     )
@@ -51,6 +56,12 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         app.checkPermissions()
         app.startWatching()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Whatever happens to the phone now is not a flick. Everyday movement can go on.
+        if (!isChangingConfigurations && (app.state.value.recording?.total ?: 0) > 0) app.recorder.cancel()
     }
 
     /** Google Play restricts this request, but the app isn't there and can't work otherwise. */

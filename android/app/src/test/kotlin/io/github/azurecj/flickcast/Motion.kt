@@ -13,6 +13,9 @@ class Pulse(val start: Double, val duration: Double, val x: Double, val y: Doubl
 /** The swing of the arm while walking: hertz, rad/s, m/s². */
 class Sway(val hertz: Double, val turn: Double, val push: Double)
 
+/** Neighbouring seeds of Java's Random start with nearly the same number, so spread them. */
+fun seeded(seed: Int) = Random(seed * -7046029254386353131L)
+
 fun Random.between(low: Double, high: Double) = low + (high - low) * nextDouble()
 private fun Random.sign() = if (nextBoolean()) 1 else -1
 

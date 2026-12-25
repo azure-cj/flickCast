@@ -94,7 +94,7 @@ class Laptop(
 
     fun toggle(): Reply = try {
         if (!trusted && !provesItself()) {
-            Reply(false, addressChanged() ?: "The device at ${pairing.laptopIp} did not prove that it is your laptop.")
+            Reply(false, addressChanged() ?: "The device at ${pairing.laptopIp} did not prove that it is your laptop. If it is, run install.ps1 there again.")
         } else {
             val answer = request("POST", "/toggle", withToken = true)
             Reply(answer.optBoolean("ok"), answer.optString("message").ifEmpty { "The laptop gave no reason." })
@@ -127,12 +127,15 @@ class Laptop(
         }
     }
 
-    private fun explain(err: IOException): String = addressChanged()
-        ?: if (err.message.orEmpty().contains("refused", ignoreCase = true)) {
-            "The laptop is on, but flickCast is not running there."
-        } else {
-            "No answer from the laptop at ${pairing.laptopIp}. Is it awake?"
+    private fun explain(err: IOException): String {
+        val reason = err.message.orEmpty()
+        return addressChanged() ?: when {
+            "EPERM" in reason -> "A VPN on this phone blocks the way to the laptop. Turn it off, or exclude flickCast in the VPN app."
+            "refused" in reason.lowercase() -> "The laptop is on, but flickCast is not running there."
+            // Windows doesn't refuse connections, so a listener that isn't running looks the same.
+            else -> "No answer from the laptop at ${pairing.laptopIp}. Is it awake, and is flickCast running there?"
         }
+    }
 
     /** The laptop's firewall only lets the paired address in, so it may never see the request. */
     private fun addressChanged(): String? {

@@ -42,12 +42,12 @@ class Recorder(private val app: App) {
         job?.cancel()
     }
 
-    fun dismissSuggestion() = app.state.update { it.copy(suggestion = null) }
+    fun dismissResult() = app.state.update { it.copy(suggestion = null, recordingProblem = null) }
 
     fun deleteAll() {
         app.scope.launch {
             withContext(Dispatchers.IO) { folder.deleteRecursively() }
-            app.state.update { it.copy(suggestion = null) }
+            dismissResult()
             refresh()
         }
     }
@@ -78,15 +78,30 @@ class Recorder(private val app: App) {
                 feed.stop()
                 app.state.update { it.copy(recording = null) }
             }
+            app.note("Recorded $kind: ${rows.size} readings")
+            if (rows.isEmpty()) {
+                app.state.update {
+                    it.copy(suggestion = null, recordingProblem = "The motion sensors sent nothing. Is \"Sensors Off\" switched on?")
+                }
+                return@launch
+            }
             val suggestion = withContext(Dispatchers.Default) {
                 folder.mkdirs()
                 Recording(rows.toList()).save(File(folder, "$kind-${System.currentTimeMillis()}.csv"))
                 val (flicks, handling) = load()
                 Tuning(flicks, handling).suggest(app.state.value.thresholds)
             }
-            app.note("Recorded $kind: ${rows.size} readings")
-            app.state.update { it.copy(suggestion = suggestion?.takeIf { s -> s.thresholds != it.thresholds }) }
             refresh()
+            app.state.update {
+                it.copy(
+                    suggestion = suggestion,
+                    recordingProblem = when {
+                        suggestion != null -> null
+                        it.recordedFlicks == 0 -> "Record 10 flicks too, so flickCast can work out settings."
+                        else -> "None of the recorded flicks was strong enough to measure. Record them again."
+                    },
+                )
+            }
         }
     }
 

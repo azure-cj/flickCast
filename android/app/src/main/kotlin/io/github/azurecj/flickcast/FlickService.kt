@@ -53,7 +53,8 @@ class FlickService : Service() {
             app.state.map { if (it.listening) it.thresholds else null }.distinctUntilChanged().collect(::listen)
         }
         scope.launch {
-            app.state.map { it.headline }.distinctUntilChanged().collect { manager.notify(ID, notification(it)) }
+            app.state.map { it.headline to it.failure }.distinctUntilChanged()
+                .collect { manager.notify(ID, notification()) }
         }
     }
 
@@ -82,18 +83,23 @@ class FlickService : Service() {
         if (app.state.value.listening) app.caster.toggle(byFlick = true)
     }
 
-    private fun notification(text: String): Notification = Notification.Builder(this, CHANNEL)
-        .setSmallIcon(R.drawable.ic_notification)
-        .setContentTitle(text)
-        .setContentIntent(
-            PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE),
-        )
-        .setOngoing(true)
-        .build()
+    private fun notification(): Notification {
+        val state = app.state.value
+        return Notification.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(state.headline)
+            .setContentText(state.failure)
+            .setStyle(state.failure?.let { Notification.BigTextStyle().bigText(it) })
+            .setContentIntent(
+                PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE),
+            )
+            .setOngoing(true)
+            .build()
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         try {
-            val notification = notification(app.state.value.headline)
+            val notification = notification()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 startForeground(ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
             } else {
@@ -108,6 +114,8 @@ class FlickService : Service() {
 
     override fun onDestroy() {
         scope.cancel()
+        // An update of the text can arrive after Android has already taken the notification away.
+        getSystemService(NotificationManager::class.java).cancel(ID)
         feed?.stop()
         unregisterReceiver(screen)
         app.note("Service stopped")

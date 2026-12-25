@@ -47,9 +47,11 @@ Connect the phone to your home Wi-Fi, plug it into the laptop, unlock it, and ru
 python laptop\listener.py pair
 ```
 
+If the phone asks what to use USB for, choose **File transfer**.
+
 On the phone, tick **Always allow from this computer** first, then tap **Allow**. If it asks a second time, do the same again.
 
-This turns on wireless adb, saves the phone's address, and gives the app the laptop's address and the token. The app then opens on the phone. Allow what it asks for, or Android will close it after a while.
+`pair` turns on wireless adb, saves the phone's address, and gives the app the laptop's address and the token. The app then opens on the phone. Allow what it asks for, or Android will close it after a while.
 
 ### 4. Start the listener
 
@@ -75,7 +77,7 @@ Your grip and your phone decide what a flick looks like. If flicks are missed, o
 | --- | --- |
 | too gentle | Move the slider toward Lighter. |
 | wrong direction, too slow, turned N degrees, no jolt | Record 10 flicks. |
-| already moving before it | Hold the phone still for a moment first. |
+| already moving before it, swinging back from the other way | Hold the phone still for a moment first. |
 | put down on something | Let the phone swing back a little instead of stopping dead. |
 
 ## Settings
@@ -90,19 +92,21 @@ This tests the TV, scrcpy and the connection to the phone, and says what to fix:
 python laptop\listener.py check
 ```
 
-When a flick fails, the phone shows why. The laptop's logs are `logs/listener.log` and `logs/scrcpy.log`, and `python laptop\listener.py phone-log` shows the app's.
+When a flick fails, the phone shows why, and its notification has the full text. The laptop's logs are `logs/listener.log` and `logs/scrcpy.log`, and `python laptop\listener.py phone-log` shows the app's.
 
 | Problem | What to do |
 | --- | --- |
 | "Wireless adb is off on the phone" | The phone restarted, which turns it off. Plug it into the laptop by USB and flick again. |
 | The same message after every screen lock | Some phones close adb when locked. In Developer options, set **Default USB configuration** to **No data transfer**. If that doesn't help, pair **Wireless debugging** as below, and turn it on when needed. |
+| "No answer from the laptop" | Wake the laptop and check that it is on the same Wi-Fi. If it is, run `install.ps1` again to restart the listener. |
+| "Waiting for your home Wi-Fi" while you are on it | The router or its addresses changed. Plug the phone in, then run `pair` and `install.ps1` again. |
 | "This phone's address changed" | Plug the phone in, then run `pair` and `install.ps1` again. To stop this happening, reserve the address in the router. |
 | Flicks stop working after a while | Android closed the app. Allow the battery and auto-start requests in the app, and lock flickCast in the list of recent apps. On Infinix and Tecno, the auto-start list is in **Phone Master**. |
 | "The TV is not connected" | Turn the TV on, pick the right HDMI input, and set Win+P to Extend. |
 | The sound comes from the laptop | Choose the TV as the output device in Windows sound settings. |
 | The picture stutters | In `scrcpy_args`, lower `--video-bit-rate` to `4M` or `--max-size` to `1280`. |
 | The picture froze | The Wi-Fi dropped. The mirror closes by itself after about 10 seconds. |
-| Black picture after unlocking | A known problem on some phones. Flick twice to restart the mirror. |
+| Black picture after unlocking | A known problem on some phones. Flick to stop the mirror, wait about 5 seconds, then flick again. |
 | Nothing works with the laptop closed | Closing the lid puts it to sleep. Change that in Windows power settings. |
 
 **Recovering without a cable.** Turn on **Wireless debugging** in Developer options, choose **Pair device with pairing code**, and run `adb pair` on the laptop with the address and code it shows. After a restart, turning on Wireless debugging is then enough.

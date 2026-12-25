@@ -52,6 +52,33 @@ class TuningTest {
     }
 
     @Test
+    fun `catches the slow and gentle flicks it was made from`() {
+        val slow = List(10) {
+            val rng = seeded(it)
+            val pulse = Pulse(1.2, rng.between(0.28, 0.45), -rng.between(3.3, 5.0), 0.2, 0.2)
+            simulate(rng, 60.0, listOf(pulse), 2.6, EVERY)
+        }
+        assertTrue("${suggest(slow).after}", suggest(slow).after.caught >= 9)
+    }
+
+    @Test
+    fun `suggestions stay on the slider`() {
+        fun scaled(by: Double) = flicks.map { all -> all.map { it.copy(gyro = Vec(it.gyro.x * by, it.gyro.y * by, it.gyro.z * by)) } }
+        for (by in listOf(0.3, 1.0, 3.0)) assertTrue(suggest(scaled(by)).thresholds.peakRotation in PEAKS)
+    }
+
+    @Test
+    fun `the lighter end of the slider undoes strict limits`() {
+        val strict = Thresholds(
+            axis = "x", peakRotation = 12.0, maxDurationMs = 200.0, minAngle = 40.0, maxAngle = 90.0,
+            axisShare = 0.9, minJolt = 20.0, calmRotation = 1.5,
+        )
+        assertEquals(Thresholds(axis = "x", peakRotation = 6.0), strict.withPeak(6.0))
+        assertEquals(strict.copy(peakRotation = 14.0), strict.withPeak(14.0))
+        assertEquals(1.65, strict.withPeak(3.0).startRotation, 0.001)
+    }
+
+    @Test
     fun `no flicks, no suggestion`() {
         assertNull(Tuning(emptyList(), handling).suggest(Thresholds()))
         val still = List(3) { simulate(Random(it.toLong()), 60.0, emptyList(), 2.0, EVERY) }
