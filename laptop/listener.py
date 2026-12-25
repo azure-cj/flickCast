@@ -402,8 +402,9 @@ def cmd_pair(args):
     print("Wireless adb works.")
     # The USB link may still be coming back after the restart.
     send_to_app(adb, adb.serial, load(args.config))
-    print("You can unplug the cable. Now run laptop\\install.ps1, also if you did before: until then "
-          "the listener and the firewall keep using the old settings.")
+    print("You can unplug the cable. Now run this, also if you did before: until then the listener "
+          "and the firewall keep using the old settings.\n"
+          "powershell -ExecutionPolicy Bypass -File laptop\\install.ps1")
 
 
 def app_uri(what):

@@ -77,7 +77,8 @@ Your grip and your phone decide what a flick looks like. If flicks are missed, o
 | --- | --- |
 | too gentle | Move the slider toward Lighter. |
 | wrong direction, too slow, turned N degrees, no jolt | Record 10 flicks. |
-| already moving before it, swinging back from the other way | Hold the phone still for a moment first. |
+| already moving before it | Hold the phone still for a moment first. |
+| swinging back from the other way | Pull the phone back more gently before the flick, and don't flick while you are still raising it. |
 | put down on something | Let the phone swing back a little instead of stopping dead. |
 
 ## Settings

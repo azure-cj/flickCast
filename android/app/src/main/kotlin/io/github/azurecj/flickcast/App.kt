@@ -40,6 +40,8 @@ data class State(
     val screenOn: Boolean = true,
     val sending: Boolean = false,
     val answer: Event? = null,
+    /** Why the latest flick failed, for the notification. A tap shows its answer on the screen. */
+    val failure: String? = null,
     val movements: List<Event> = emptyList(),
     val recording: Cue? = null,
     val recordedFlicks: Int = 0,
@@ -54,9 +56,6 @@ data class State(
 ) {
     /** Whether the motion sensors should be on. */
     val listening get() = pairing != null && enabled && screenOn && home != null && recording == null
-
-    /** What went wrong with the latest request, until one works again. */
-    val failure get() = answer?.takeIf { !it.good }?.text
 
     val headline
         get() = when {
@@ -85,6 +84,7 @@ class App : Application() {
 
     fun pair(pairing: Pairing) {
         savePairing(pairing)
+        state.update { it.copy(answer = null, failure = null) }
         note("Paired with the laptop at ${pairing.laptopIp}")
         startWatching()
     }

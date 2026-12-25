@@ -78,11 +78,10 @@ class Recorder(private val app: App) {
                 feed.stop()
                 app.state.update { it.copy(recording = null) }
             }
+            dismissResult() // the one from before
             app.note("Recorded $kind: ${rows.size} readings")
             if (rows.isEmpty()) {
-                app.state.update {
-                    it.copy(suggestion = null, recordingProblem = "The motion sensors sent nothing. Is \"Sensors Off\" switched on?")
-                }
+                app.state.update { it.copy(recordingProblem = "The motion sensors sent nothing. Is \"Sensors Off\" switched on?") }
                 return@launch
             }
             val suggestion = withContext(Dispatchers.Default) {

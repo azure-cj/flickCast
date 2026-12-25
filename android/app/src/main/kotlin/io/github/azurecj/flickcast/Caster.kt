@@ -55,7 +55,11 @@ class Caster(private val app: App) {
 
     private fun finish(reply: Reply, byFlick: Boolean) {
         app.state.update {
-            it.copy(sending = false, answer = Event(System.currentTimeMillis(), reply.message, reply.ok))
+            it.copy(
+                sending = false,
+                answer = Event(System.currentTimeMillis(), reply.message, reply.ok),
+                failure = reply.message.takeIf { byFlick && !reply.ok },
+            )
         }
         buzz(if (reply.ok) 80 else 400)
         // The button shows the answer on the screen it is on. A toast has room for two lines, and
