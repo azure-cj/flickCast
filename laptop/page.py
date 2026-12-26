@@ -33,7 +33,7 @@ EDGE_KEY = r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe"
 
 GWL_EXSTYLE, WS_EX_LAYERED, LWA_ALPHA = -20, 0x80000, 2
 HWND_TOPMOST = -1
-SW_HIDE, SW_SHOWNOACTIVATE = 0, 4
+SW_HIDE = 0
 SWP_NOACTIVATE, SWP_SHOWWINDOW = 0x10, 0x40
 JOB_LIMITS, KILL_ON_CLOSE = 9, 0x2000
 
@@ -130,7 +130,8 @@ class Page:
     @property
     def ready(self):
         proc, window = self._proc, self._window
-        return bool(proc and window and self._orders and proc.poll() is None and _user32.IsWindow(window))
+        return bool(proc and window and self._orders and proc.poll() is None and _user32.IsWindow(window)
+                    and not _user32.IsIconic(window))
 
     def start(self, timeout=15):
         """Open the window out of sight, unless it is there already. Returns once it can be used."""
@@ -193,9 +194,8 @@ class Page:
             self._leave_the_keyboard(proc)
             if not _user32.IsWindow(window):  # its program can live on for seconds
                 break
-            if self.is_showing and _user32.IsIconic(window):  # Win+D: someone wants the desktop
-                self.vanish()
-                self.on_gone(True)
+            if _user32.IsIconic(window):  # Win+D: someone wants the desktop
+                break  # Edge often doesn't draw in it again, so the next visit gets a new one
         with self._news:
             if self._proc is not proc:
                 return  # stop() did it
@@ -265,8 +265,6 @@ class Page:
         window is shown, and the first time takes it a moment."""
         self._was_shown = True
         self._see_through(0)
-        if _user32.IsIconic(self._window):  # SetWindowPos leaves a minimised window as it is
-            _user32.ShowWindow(self._window, SW_SHOWNOACTIVATE)
         _user32.SetWindowPos(self._window, HWND_TOPMOST, screen.x, screen.y, screen.width, screen.height,
                              SWP_SHOWWINDOW | SWP_NOACTIVATE)
         self.is_showing = True
