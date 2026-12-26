@@ -194,6 +194,8 @@ private fun Status(state: State, onConnection: () -> Unit) {
         state.sending -> "This can take a few seconds."
         state.home == null -> "Join the Wi-Fi your laptop is on."
         error != null -> if (state.sharing) null else "Tried at ${time(error.at)}."
+        state.showing == Showing.RING -> "Flick left or right, then forward to open."
+        state.showing == Showing.CHOSEN -> "Flick forward to go back to the ring."
         state.sharing -> state.answer?.text ?: "This phone is on the laptop's screen."
         !state.enabled -> "You can still tap Start."
         else -> "Flick forward or tap Start."
@@ -379,6 +381,8 @@ private fun Flicks(state: State, app: App, onAdjust: () -> Unit) {
     Text(
         when {
             !state.enabled -> "Switch them on to use them."
+            state.showing == Showing.RING -> "Forward opens the card in front."
+            state.showing == Showing.CHOSEN -> "Left and right work in the ring."
             state.sharing -> "The window opens when you stop flicking."
             else -> "Left and right work while sharing."
         },
@@ -437,7 +441,7 @@ private fun Control(state: State, app: App, stacked: Boolean) {
             if (sharing) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val sides = Modifier.weight(1f).fillMaxHeight().alpha(((open - 0.6f) / 0.4f).coerceIn(0f, 1f))
-                    WindowButton(Icons.previous, "Previous", !state.sending, sides.padding(start = 8.dp)) {
+                    WindowButton(Icons.previous, "Previous", state, sides.padding(start = 8.dp)) {
                         app.caster.move(forward = false, byFlick = false)
                     }
                     // On the light theme's amber, the page colour would look like a hole.
@@ -447,8 +451,8 @@ private fun Control(state: State, app: App, stacked: Boolean) {
                         shape = CircleShape,
                         color = if (dark) colors.surface else colors.primary,
                         contentColor = if (dark) colors.tertiary else colors.onPrimary,
-                    ) { MainButton(Icons.stop, "Stop", "Stop sharing", state.sending, true, toggle) }
-                    WindowButton(Icons.next, "Next", !state.sending, sides.padding(end = 8.dp)) {
+                    ) { MiddleButton(state, toggle) }
+                    WindowButton(Icons.next, "Next", state, sides.padding(end = 8.dp)) {
                         app.caster.move(forward = true, byFlick = false)
                     }
                 }
@@ -491,22 +495,36 @@ private fun MainButton(
     }
 }
 
+/** What flicks to the left and right go through. */
+private val State.what get() = if (showing == Showing.PHONE) "window" else "card"
+
+/** What a flick forward would do now. */
 @Composable
-private fun WindowButton(icon: ImageVector, which: String, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) =
+private fun MiddleButton(state: State, toggle: () -> Unit) = when (state.showing) {
+    Showing.RING -> MainButton(Icons.start, "Open", "Open the card in front", state.sending, true, toggle)
+    Showing.CHOSEN -> MainButton(Icons.back, "Back", "Back to the ring", state.sending, true, toggle)
+    else -> MainButton(Icons.stop, "Stop", "Stop sharing", state.sending, true, toggle)
+}
+
+@Composable
+private fun WindowButton(icon: ImageVector, which: String, state: State, modifier: Modifier, onClick: () -> Unit) {
+    val enabled = !state.sending && state.canMove
+    val what = state.what
     Column(
         Modifier.clickable(enabled, role = Role.Button, onClick = onClick).then(modifier)
-            .alpha(if (enabled) 1f else 0.5f).semantics { contentDescription = "$which window" },
+            .alpha(if (enabled) 1f else 0.5f).semantics { contentDescription = "$which $what" },
         Arrangement.Center,
         Alignment.CenterHorizontally,
     ) {
         Icon(icon, null, Modifier.size(36.dp))
         Text(
-            "$which\nwindow",
+            "$which\n$what",
             Modifier.padding(top = 4.dp),
             style = MaterialTheme.typography.labelLarge.copy(lineHeight = 18.sp),
             textAlign = TextAlign.Center,
         )
     }
+}
 
 /** The same three buttons below each other, for large text and narrow screens. */
 @Composable
@@ -517,13 +535,14 @@ private fun StackedControl(state: State, app: App, toggle: () -> Unit) = Column(
 ) {
     val colors = MaterialTheme.colorScheme
     Surface(Modifier.padding(bottom = 8.dp).size(START), CircleShape, colors.tertiary, colors.onTertiary) {
-        MainButton(Icons.stop, "Stop", "Stop sharing", state.sending, true, toggle)
+        MiddleButton(state, toggle)
     }
+    val canMove = !state.sending && state.canMove
     for (forward in listOf(false, true)) {
         Surface(
             { app.caster.move(forward, byFlick = false) },
-            Modifier.fillMaxWidth().alpha(if (state.sending) 0.5f else 1f).semantics { role = Role.Button },
-            enabled = !state.sending,
+            Modifier.fillMaxWidth().alpha(if (canMove) 1f else 0.5f).semantics { role = Role.Button },
+            enabled = canMove,
             shape = RoundedCornerShape(20.dp),
             color = colors.tertiary,
             contentColor = colors.onTertiary,
@@ -534,7 +553,7 @@ private fun StackedControl(state: State, app: App, toggle: () -> Unit) = Column(
                 Alignment.CenterVertically,
             ) {
                 Icon(if (forward) Icons.next else Icons.previous, null, Modifier.size(36.dp))
-                Text(if (forward) "Next window" else "Previous window", style = MaterialTheme.typography.titleMedium)
+                Text("${if (forward) "Next" else "Previous"} ${state.what}", style = MaterialTheme.typography.titleMedium)
             }
         }
     }

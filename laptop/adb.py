@@ -27,9 +27,12 @@ class Adb:
 
     def run(self, *args, timeout=5, send=""):
         """Run adb and return (exit code, output). Exit code None means it timed out.
-        "send" is text for the command to read.
+        "send" is text for the command to read."""
+        code, output = self._run(args, timeout, send)
+        return code, output.decode("utf-8", "replace").strip()
 
-        Output goes to a temp file, not a pipe: the first adb command starts a
+    def _run(self, args, timeout, send=""):
+        """Output goes to a temp file, not a pipe: the first adb command starts a
         background server that would inherit the pipe and keep it open forever.
         """
         with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as given:
@@ -47,7 +50,7 @@ class Adb:
                 proc.wait()
                 code = None
             out.seek(0)
-            return code, out.read().decode("utf-8", "replace").strip()
+            return code, out.read()
 
     def start_server(self):
         code, output = self.run("start-server", timeout=20)
@@ -67,6 +70,17 @@ class Adb:
             return None
         self.waiting_for_approval = False
         return match.group(1)
+
+    def battery(self):
+        """The phone's battery in percent, or None if the phone did not answer."""
+        _, output = self.run("-s", self.serial, "shell", "dumpsys battery | grep level:")
+        level = re.search(r"level: (\d+)", output)
+        return int(level.group(1)) if level else None
+
+    def picture(self):
+        """What is on the phone's screen now, as a PNG file, or None."""
+        code, output = self._run(("-s", self.serial, "exec-out", "screencap", "-p"), timeout=8)
+        return output if code == 0 and output.startswith(b"\x89PNG") else None
 
     def usb_devices(self):
         """[(serial, state)] for phones on a cable, not wireless ones."""

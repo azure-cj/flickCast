@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>flickCast ring</title>
+<link rel="stylesheet" href="ring.css">
+<!-- Everything is laid out on a stage of 1280 x 720 that ring.js scales to the screen. -->
+<main id="stage">
+  <div id="camera">
+    <canvas id="floor"></canvas>
+    <div id="cards"></div>
+    <div id="lock"><i></i><i></i><i></i><i></i></div>
+  </div>
+
+  <div class="all" id="boot">
+    <svg id="mark" width="150" height="150" viewBox="0 0 54 54" fill="none" stroke="#E5F1F4" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path id="markPhone" transform="rotate(-18 18 30)" pathLength="1" d="M12 13h12a3 3 0 0 1 3 3v25a3 3 0 0 1-3 3H12a3 3 0 0 1-3-3V16a3 3 0 0 1 3-3z" />
+      <path id="markNear" stroke="#FFC65A" d="M30 19a11 11 0 0 1 7 10" />
+      <path id="markFar" stroke="#FFC65A" d="M33 10a20 20 0 0 1 13 18" />
+    </svg>
+    <div id="name">flickCast</div>
+    <div id="hello"></div>
+  </div>
+
+  <div class="side" id="clock"><div id="time"></div><div id="date"></div></div>
+  <div class="side" id="playing" hidden>
+    <svg width="34" height="34" viewBox="0 0 34 34" fill="#A6DCEC" aria-hidden="true">
+      <g transform="translate(3 2)"><rect width="6" height="30" rx="2" /></g>
+      <g transform="translate(14 2)"><rect width="6" height="30" rx="2" /></g>
+      <g transform="translate(25 2)"><rect width="6" height="30" rx="2" /></g>
+    </svg>
+    <div><div class="quiet">Now playing</div><div id="track"></div></div>
+  </div>
+  <dl class="side" id="power"></dl>
+
+  <div id="heading" aria-live="polite"><div id="titles"></div><div id="kind"></div></div>
+  <div id="guide">
+    <svg width="18" height="18" viewBox="0 0 26 26" aria-hidden="true"><path d="M16 4L7 13l9 9" /></svg><span>Flick left: next</span>
+    <span>Flick right: back</span><svg width="18" height="18" viewBox="0 0 26 26" aria-hidden="true"><path d="M10 4l9 9-9 9" /></svg>
+  </div>
+
+  <div class="all" id="open"><div id="opened"></div></div>
+  <div id="wait"><i></i>Getting your phone&rsquo;s screen</div>
+</main>
+<script src="ring.js"></script>
+</html>

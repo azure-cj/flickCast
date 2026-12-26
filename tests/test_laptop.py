@@ -57,7 +57,7 @@ class ListenerCase(unittest.TestCase):
     """Shared setup; the cases are split so they can run side by side."""
 
     def build(self, phone=None, fake="", cooldown=0.0, allowed=("127.0.0.1",), monitors=(SCREEN, TV),
-              start_timeout=10.0, serial="FAKEUSB123", screen="tv"):
+              start_timeout=10.0, serial="FAKEUSB123", screen="tv", ring=None):
         tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(tmp.cleanup)
         self.dir = Path(tmp.name)
@@ -73,9 +73,10 @@ class ListenerCase(unittest.TestCase):
         )
         self.windows = FakeWindows()
         self.caster = listener.Caster(adb, self.player, screen, cooldown=cooldown, start_timeout=start_timeout,
-                                      find_displays=lambda: self.monitors, windows=self.windows)
+                                      find_displays=lambda: self.monitors, windows=self.windows, ring=ring)
         self.monitors = list(monitors)
         self.caster.screen_check_seconds = 0.2
+        self.caster.dark_check_seconds = 10.0  # the fake adb starts slowly on a busy computer
         self.server = listener.Server(("127.0.0.1", 0), self.caster, TOKEN, allowed)
         self.port = self.server.server_port
         threading.Thread(target=self.server.serve_forever, daemon=True).start()

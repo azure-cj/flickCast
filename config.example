@@ -18,8 +18,11 @@ port = 8765
 # or a number from "listener.py displays". Numbers change when a display is added
 # or removed. "tv" is the monitor on HDMI.
 screen = laptop
-# After the last flick to the left or right, the highlighted window opens this
-# many seconds later.
+# What a flick opens. "ring" shows the laptop's open windows and the phone in a ring,
+# to choose from with flicks. "phone" shows the phone right away.
+flick_opens = ring
+# Only with "phone": after the last flick to the left or right, the highlighted
+# window opens this many seconds later.
 pick_after_seconds = 1.5
 # Shortest time between starting and stopping. The app also ignores flicks for
 # 2.5 seconds, so a lower value here only matters for its buttons.

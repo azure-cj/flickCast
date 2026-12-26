@@ -81,11 +81,18 @@ def wait_until(condition, seconds):
     return True
 
 
-def bring_to_front(hwnd):
-    """Windows lets only the program that had the last input do this, so send an empty one first."""
+def activate(hwnd):
+    """Give a window the keyboard, and put it above all others that are not always on top.
+
+    Windows lets only the program that had the last input do this, so send an empty one first.
+    """
     still = INPUT(INPUT_MOUSE)
     _user32.SendInput(1, ctypes.byref(still), ctypes.sizeof(INPUT))
     _user32.SetForegroundWindow(hwnd)
+
+
+def bring_to_front(hwnd):
+    activate(hwnd)
     # In case Windows still refuses: on top for a moment puts it above the others.
     for place in (HWND_TOPMOST, HWND_NOTOPMOST):
         _user32.SetWindowPos(hwnd, place, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)

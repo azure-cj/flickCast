@@ -73,7 +73,7 @@ class LaptopTest {
     fun `asks for each thing in its own way and reads whether the phone is showing`() {
         serve(answer = """{"ok": true, "message": "Fine.", "state": "playing"}""")
         val laptop = laptop()
-        for (ask in Ask.entries) assertEquals(Reply(true, "Fine.", sharing = true), laptop.send(ask))
+        for (ask in Ask.entries) assertEquals(Reply(true, "Fine.", Showing.PHONE), laptop.send(ask))
         assertEquals(
             listOf("POST /toggle", "POST /start", "POST /stop", "POST /next", "POST /previous", "GET /status", "GET /check"),
             seen.drop(1).map { it.substringBefore(" HTTP") },
@@ -83,7 +83,19 @@ class LaptopTest {
     @Test
     fun `knows when the laptop stopped showing the phone`() {
         serve(answer = """{"ok": false, "message": "The phone is not showing on the laptop.", "state": "stopped"}""")
-        assertEquals(false, laptop().send(Ask.NEXT_WINDOW).sharing)
+        assertEquals(Showing.NOTHING, laptop().send(Ask.NEXT_WINDOW).showing)
+    }
+
+    @Test
+    fun `knows that the ring is open`() {
+        serve(answer = """{"ok": true, "message": "Fine.", "state": "playing", "ring": "open"}""")
+        assertEquals(Showing.RING, laptop().send(Ask.TOGGLE).showing)
+    }
+
+    @Test
+    fun `knows that something in the ring was chosen`() {
+        serve(answer = """{"ok": true, "message": "Fine.", "state": "playing", "ring": "chosen"}""")
+        assertEquals(Showing.CHOSEN, laptop().send(Ask.TOGGLE).showing)
     }
 
     @Test

@@ -9,7 +9,7 @@ import time
 from ctypes import wintypes
 from pathlib import Path
 
-from desktop import bring_to_front, wait_until
+from desktop import activate, bring_to_front, wait_until
 
 log = logging.getLogger("flickcast.player")
 
@@ -114,6 +114,11 @@ class Player:
         _user32.EnumWindows(_enum_proc(visit), 0)
         return found[0] if found else None
 
+    @property
+    def hwnd(self):
+        window = self._window()
+        return window[0] if window else None
+
     def is_running(self):
         if self._proc is not None and self._proc.poll() is None:
             return True
@@ -126,8 +131,9 @@ class Player:
             return None
         return rect.left, rect.top, rect.right, rect.bottom
 
-    def start(self, serial, screen, timeout=12):
-        """Open the mirror fullscreen on a monitor. Returns once its window is showing."""
+    def start(self, serial, screen, timeout=12, covered=False):
+        """Open the mirror fullscreen on a monitor. Returns once its window is showing.
+        covered: something in front hides it for now, and should stay there."""
         args = self.command + [
             f"--serial={serial}",
             f"--window-title={self.title}",
@@ -163,9 +169,15 @@ class Player:
             proc.wait()
             raise PlayerError(f"scrcpy opened no window within {timeout:g} seconds.")
         if screen.internal:
-            bring_to_front(self._window()[0])
+            (activate if covered else bring_to_front)(self._window()[0])
 
         threading.Thread(target=self._report_exit, args=(proc,), daemon=True).start()
+
+    def focus(self):
+        """Put the mirror in front again, after something else has covered it."""
+        window = self._window()
+        if window:
+            bring_to_front(window[0])
 
     def stop(self):
         """Close the mirror. Asks politely first so scrcpy restores phone settings."""

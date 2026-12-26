@@ -59,8 +59,8 @@ data class State(
     val check: Check? = null,
     val screenOn: Boolean = true,
     val sending: Boolean = false,
-    /** Whether the laptop is showing this phone, as far as it last said. */
-    val sharing: Boolean = false,
+    /** As far as the laptop last said. */
+    val showing: Showing = Showing.NOTHING,
     val answer: Event? = null,
     /** Why the latest flick failed, for the notification. A tap shows its answer on the screen. */
     val failure: String? = null,
@@ -80,6 +80,11 @@ data class State(
     val developerOptions: Boolean = true,
     val usbDebugging: Boolean = true,
 ) {
+    val sharing get() = showing != Showing.NOTHING
+
+    /** Whether there is something to go through with flicks to the left and right. */
+    val canMove get() = showing == Showing.RING || showing == Showing.PHONE
+
     /** Whether the motion sensors should be on. */
     val listening get() = pairing != null && enabled && screenOn && home != null && recording == null
 
@@ -88,6 +93,8 @@ data class State(
             pairing == null -> "Connect your laptop"
             sending -> "Asking the laptop"
             home == null -> "Waiting for Wi-Fi"
+            showing == Showing.RING -> "Choose on the laptop"
+            showing == Showing.CHOSEN -> "Open on the laptop"
             sharing -> "Sharing now"
             !enabled -> "Flicks are off"
             else -> "Ready to share"

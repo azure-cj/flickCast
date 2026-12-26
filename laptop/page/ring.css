@@ -1,0 +1,86 @@
+/* Ice blue is the laptop, amber the phone, white closes everything. */
+html, body { margin: 0; height: 100%; overflow: hidden; background: #000507; cursor: none; user-select: none }
+body.mouse { cursor: default }
+/* The animations follow the page's own clock, not the setting in Windows to show fewer of them:
+   that one is often off to make a laptop faster, and without movement a ring can't be followed. */
+#stage {
+  position: absolute; left: 50%; top: 50%; width: 1280px; height: 720px; margin: -360px 0 0 -640px;
+  font: 400 20px/1.3 Bahnschrift, 'Segoe UI', sans-serif; color: #E5F1F4;
+}
+#stage::before {
+  content: ''; position: absolute; inset: -100vh -100vw;
+  background: radial-gradient(760px 360px at 50% calc(50% + 58px), #0a2b37 0%, #03131a 46%, #000507 100%);
+}
+.all { position: absolute; inset: 0; width: 1280px; height: 720px; overflow: visible; pointer-events: none }
+#camera { position: absolute; inset: 0; transform-origin: 640px 430px }
+
+/* Larger than the stage, because the outermost ring is. */
+#floor { position: absolute; left: -80px; top: -45px; width: 1440px; height: 810px }
+
+.card, .ghost { position: absolute; will-change: transform, opacity }
+.ghost { box-sizing: border-box; border: 2px solid; pointer-events: none }
+.frame {
+  position: relative; box-sizing: border-box; width: 100%; height: 100%; overflow: hidden;
+  border: 2px solid; background: #08181F;
+}
+.floating > * { animation: float 2.8s ease-in-out infinite alternate }
+@keyframes float { to { transform: translateY(-6px) } }
+.window, .window > * { border-radius: 8px }
+.phone, .phone > * { border-radius: 16px }
+.close, .close > * { border-radius: 110px }
+.window { color: #A6DCEC } .phone { color: #FFC65A } .close { color: #E5F1F4 }
+/* Changing a shadow is slow, and changing how much of it one sees is not. */
+.glow { position: absolute; inset: 0; box-shadow: 0 0 44px var(--glow); will-change: opacity }
+.card { box-shadow: 0 26px 40px rgba(0,0,0,.6) }
+.window { --glow: rgba(166,220,236,.8) } .phone { --glow: rgba(255,198,90,.8) } .close { --glow: rgba(229,241,244,.8) }
+/* These lie next to the frame, not in it: what moves inside a rounded frame has to be cut out anew for every picture. */
+.shade, .shine, .sweep { position: absolute; inset: 0 }
+.shade { background: #00080c; will-change: opacity }
+.shine { overflow: hidden }
+.sweep { background: linear-gradient(105deg, rgba(255,255,255,0) 30%, rgba(255,255,255,.45) 50%, rgba(255,255,255,0) 70%) }
+
+.face { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px }
+.face img.view { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 0 }
+.face img.view.whole { object-fit: contain; object-position: 50% 50% }
+.face img.icon { width: 84px; height: 84px }
+.face p { margin: 0; max-width: 80%; font-size: 22px; color: #A9C3CB; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+
+#lock { position: absolute; left: 0; top: 0; z-index: 60; pointer-events: none }
+#lock i { position: absolute; left: 0; top: 0; box-sizing: border-box; width: 32px; height: 32px; border: solid; border-width: 4px 0 0 4px; will-change: transform }
+#boot { z-index: 62 }
+#mark { position: absolute; left: 565px; top: 255px }
+#name { position: absolute; left: 0; right: 0; top: 530px; text-align: center; font: 600 68px/72px Bahnschrift, 'Segoe UI', sans-serif; font-stretch: 87% }
+#hello { position: absolute; left: 0; right: 0; top: 616px; text-align: center; font-size: 24px; line-height: 32px; color: #A9C3CB }
+
+.side { position: absolute; z-index: 71 }
+.side[hidden] { display: none }
+.quiet, dt { color: #A9C3CB }
+#clock { left: 44px; top: 30px }
+#time { font: 300 68px/1 Bahnschrift, 'Segoe UI', sans-serif; font-stretch: 87% }
+#date { margin-top: 8px; color: #A9C3CB }
+#playing { left: 288px; top: 36px; display: flex; align-items: center; gap: 16px; max-width: 420px }
+#playing .quiet { font-size: 18px; line-height: 22px }
+#playing > div { min-width: 0 }
+#playing rect { transform-origin: 0 100%; animation: level .7s ease-in-out infinite alternate }
+#playing g + g rect { animation-duration: .5s }
+#playing g + g + g rect { animation-duration: .9s }
+#playing.rest rect { animation: none }
+@keyframes level { from { transform: scaleY(.3) } }
+#track { font: 500 24px/30px Bahnschrift, 'Segoe UI', sans-serif; font-stretch: 87%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+#power { right: 44px; top: 36px; margin: 0; display: grid; grid-template-columns: auto auto; gap: 4px 16px; line-height: 30px; text-align: right }
+#power dd { margin: 0; font-weight: 500; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+#power .phone { color: #FFC65A }
+
+#heading { position: absolute; left: 340px; right: 340px; top: 590px; height: 80px; z-index: 61; text-align: center }
+#titles div { will-change: transform, opacity; position: absolute; left: -160px; right: -160px; top: 0; font: 600 46px/50px Bahnschrift, 'Segoe UI', sans-serif; font-stretch: 87%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+#kind { position: absolute; left: -160px; right: -160px; top: 54px; line-height: 26px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+#kind.problem { color: #FFC65A; white-space: normal; top: 50px; font-size: 18px; line-height: 20px }
+#guide { position: absolute; left: 340px; right: 340px; top: 680px; z-index: 61; display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 18px; line-height: 24px; color: #A9C3CB }
+#guide path { fill: none; stroke: #A6DCEC; stroke-width: 3 }
+#guide span + span { margin-left: 22px }
+
+#open { z-index: 70; display: flex; align-items: center; justify-content: center }
+#opened { position: relative; flex: none; box-sizing: border-box; height: 720px; overflow: hidden; border-style: solid; background: #08181F; will-change: transform }
+#wait { position: absolute; left: 860px; top: 334px; z-index: 72; display: flex; align-items: center; gap: 14px; line-height: 26px; transition: opacity .3s }
+#wait i { width: 12px; height: 12px; border-radius: 6px; background: #FFC65A; animation: pulse .8s ease-in-out infinite alternate }
+@keyframes pulse { from { opacity: .2; transform: scale(.7) } }

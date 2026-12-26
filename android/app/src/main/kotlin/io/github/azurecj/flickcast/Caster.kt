@@ -44,16 +44,21 @@ class Caster(private val app: App) {
             return
         }
         // A button must do what is on it, even if the mirror was closed on the laptop just now.
-        val ask = if (byFlick) Ask.TOGGLE else if (now.sharing) Ask.STOP else Ask.START
+        val ask = when {
+            byFlick || now.showing == Showing.RING || now.showing == Showing.CHOSEN -> Ask.TOGGLE
+            now.sharing -> Ask.STOP
+            else -> Ask.START
+        }
         app.state.update { it.copy(sending = true) }
         app.scope.launch {
             val began = SystemClock.elapsedRealtime()
             val reply = send(ask, pairing, home)
             app.note("${reply.message} (${((SystemClock.elapsedRealtime() - began) / 1000.0).show(1)} s)")
-            readyAt = SystemClock.elapsedRealtime() + COOLDOWN_MS
+            val choosing = reply.showing == Showing.RING || reply.showing == Showing.CHOSEN
+            readyAt = SystemClock.elapsedRealtime() + if (choosing) CHOOSING_MS else COOLDOWN_MS
             app.state.update {
                 // On the connection page this tells more than the test did. Stopping tells nothing.
-                val tells = it.check?.running == false && (!reply.ok || reply.sharing == true)
+                val tells = it.check?.running == false && (!reply.ok || (reply.showing ?: Showing.NOTHING) != Showing.NOTHING)
                 it.copy(sending = false, check = if (tells) reply.toCheck(pairing) else it.check)
             }
             finish(reply, byFlick)
@@ -63,13 +68,13 @@ class Caster(private val app: App) {
     /** Moves through the laptop's windows. */
     fun move(forward: Boolean, byFlick: Boolean) {
         val now = app.state.value
-        if (now.sending || !now.sharing) return
+        if (now.sending || !now.canMove) return
         val pairing = now.pairing ?: return
         val home = now.home ?: return
         app.scope.launch {
             val reply = oneByOne.withLock {
                 // An earlier one in the queue may have found out that the laptop is gone.
-                if (!app.state.value.sharing) return@launch
+                if (!app.state.value.canMove) return@launch
                 exchange(if (forward) Ask.NEXT_WINDOW else Ask.PREVIOUS_WINDOW, pairing, home)
             }
             app.note(reply.message)
@@ -97,10 +102,10 @@ class Caster(private val app: App) {
     }
 
     private fun Reply.toCheck(pairing: Pairing) = Check(
-        answered = sharing != null,
+        answered = showing != null,
         problem = message.takeIf { !ok },
         // The router is saved when the laptop first answers after pairing.
-        waiting = pairing.gateway == null && sharing == null && !onPhone,
+        waiting = pairing.gateway == null && showing == null && !onPhone,
     )
 
     fun forgetCheck() {
@@ -109,7 +114,7 @@ class Caster(private val app: App) {
     }
 
     /**
-     * Keeps State.sharing right until it is cancelled, asking every so many milliseconds. The
+     * Keeps State.showing right until it is cancelled, asking every so many milliseconds. The
      * laptop doesn't tell the phone when the mirror is closed there.
      */
     suspend fun follow(every: Long) = app.state.map { it.home }.distinctUntilChanged().collectLatest {
@@ -119,7 +124,7 @@ class Caster(private val app: App) {
             if (!app.state.value.sharing && !checkGotNoAnswer()) continue
             val reply = sync()
             // The connection page notices by itself when flickCast starts on the laptop.
-            if (reply?.sharing != null && checkGotNoAnswer()) check()
+            if (reply?.showing != null && checkGotNoAnswer()) check()
         }
     }
 
@@ -144,12 +149,12 @@ class Caster(private val app: App) {
         }
         // No answer means that the laptop is gone, and the mirror with it. But a single request
         // can also get lost, and those that only ask are sent without anyone having flicked.
-        unanswered = if (reply.sharing == null && ask.method == "GET") unanswered + 1 else 0
+        unanswered = if (reply.showing == null && ask.method == "GET") unanswered + 1 else 0
         if (unanswered == 1) return reply
-        val sharing = reply.sharing ?: false
+        val showing = reply.showing ?: Showing.NOTHING
         app.state.update {
             // What the laptop said before is no longer true then.
-            if (it.sharing == sharing) it else it.copy(sharing = sharing, answer = null, failure = null)
+            if (it.showing == showing) it else it.copy(showing = showing, answer = null, failure = null)
         }
         return reply
     }
@@ -187,5 +192,8 @@ class Caster(private val app: App) {
     private companion object {
         /** Between starting and stopping, counted from the laptop's answer. */
         const val COOLDOWN_MS = 2_500
+
+        /** The same while choosing in the ring, where one flick soon follows another. */
+        const val CHOOSING_MS = 900
     }
 }

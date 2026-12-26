@@ -144,7 +144,8 @@ private fun Checks(state: State, app: App, requests: Requests, onDone: () -> Uni
     if (works) {
         Text(
             when {
-                state.sharing -> "Everything works. This phone is on the laptop's screen now."
+                state.showing == Showing.PHONE -> "Everything works. This phone is on the laptop's screen now."
+                state.sharing -> "Everything works. The ring is open on the laptop now."
                 state.enabled -> "Everything works. Flick forward to start."
                 else -> "Everything works. Flicks are off, but you can tap Start."
             },

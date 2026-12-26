@@ -30,7 +30,9 @@ from pathlib import Path
 import displays
 from adb import Adb, AdbError
 from desktop import ListError, WindowList
+from page import PageError
 from player import Player, PlayerError
+from ring import Around, Ring
 from settings import (
     DEFAULT_CONFIG, EXAMPLE_CONFIG, ROOT, ConfigError,
     number, read_config, require_ip, require_token, set_config_value,
@@ -38,6 +40,7 @@ from settings import (
 
 LOG_DIR = ROOT / "logs"
 APP = "io.github.azurecj.flickcast"
+RING_PAUSE = 0.4  # shortest time between two flicks forward while the ring is open
 APP_DOWNLOAD = "https://github.com/azure-cj/flickCast/releases/latest"
 
 log = logging.getLogger("flickcast")
@@ -98,7 +101,7 @@ def build_adb(parser):
 class Caster:
     def __init__(self, adb, player, screen="laptop", require_screen_on=True,
                  cooldown=2.0, start_timeout=12.0, find_displays=displays.list_displays,
-                 windows=None):
+                 windows=None, ring=None):
         self.adb = adb
         self.player = player
         self.screen = screen
@@ -107,44 +110,70 @@ class Caster:
         self.start_timeout = start_timeout
         self.find_displays = find_displays
         self.windows = windows or WindowList()
+        self.ring = ring  # None: a flick shows the phone right away
+        if ring:
+            ring.page.on_key = self.on_key
+            ring.on_end = self._ring_was_closed
+            ring.mirror = lambda: player.hwnd
         self._lock = threading.Lock()  # one flick at a time; a second one is refused
         self._adb_lock = threading.Lock()  # a flick waits for the background check
         self._last_change = float("-inf")
         self.screen_check_seconds = 2.0
+        self.dark_check_seconds = 1.0
         self._session = 0
 
     @property
     def state(self):
-        return "playing" if self.player.is_running() else "stopped"
+        return "playing" if self.choosing or self.player.is_running() else "stopped"
 
-    def handle(self, action, from_phone=True):
-        """Do 'toggle', 'start' or 'stop' and return a message for the phone."""
+    @property
+    def choosing(self):
+        """Whether flicks go to the ring."""
+        if not self.ring or not self.ring.is_open:
+            return False
+        # The mirror can end by itself or be closed on the laptop, and then the ring around it is over too.
+        return self.ring.mode == "ring" or self.ring.front.kind != "phone" or self._lock.locked() or self.player.is_running()
+
+    def handle(self, action, from_phone=True, by_hand=False):
+        """Do 'toggle', 'start' or 'stop' and return a message for the phone.
+        by_hand: someone at the laptop asks for it, so the phone doesn't matter."""
+        choosing = self.choosing  # before the lock, which counts as being busy with it
         if not self._lock.acquire(blocking=False):
             raise ToggleError(409, "Still working on the last flick.")
         try:
-            wait = self._last_change + self.cooldown - time.monotonic()
+            pause = min(self.cooldown, RING_PAUSE) if choosing else self.cooldown
+            wait = self._last_change + pause - time.monotonic()
             if wait > 0:
                 raise ToggleError(429, f"Too soon, wait {wait:.1f} s.")
-            running = self.player.is_running()
+            if self.ring and not choosing:
+                self.ring.close()
+            running = choosing or self.player.is_running()
             if action == "toggle":
-                action = "stop" if running else "start"
-            if action == "start":
+                action = "choose" if choosing else "stop" if running else "start"
+            if action == "choose":
+                message = self._choose(from_phone)
+            elif action == "start":
                 if running:
                     return "Already showing."
                 message = self._start(from_phone)
             else:
                 if not running:
                     return "Already stopped."
-                message = self._stop()
+                message = self._stop(by_hand)
             self._last_change = time.monotonic()
             return message
         finally:
             self._lock.release()
 
     def move(self, forward):
-        """Go to the next or previous window of the laptop, while the phone is showing."""
+        """Turn the ring, or go through the laptop's windows while only the phone is showing."""
         if self._lock.locked():
             raise ToggleError(409, "Still working on the last flick.")
+        if self.choosing:
+            if self.ring.mode != "ring":
+                raise ToggleError(409, "Flick forward first, to go back to the ring.")
+            self.ring.turn(1 if forward else -1)
+            return "Next card." if forward else "Previous card."
         if not self.player.is_running():
             raise ToggleError(409, "The phone is not showing on the laptop.")
         try:
@@ -161,11 +190,102 @@ class Caster:
                 # Reconnecting would end an open mirror, and that one already shows that adb works.
                 if not self.player.is_running():
                     self.adb.ensure_connected(phone_is_here=from_phone)
+            if self.ring:
+                self.ring.page.start()
+        except PageError as err:
+            log.warning("%s A flick shows the phone right away.", err)
         except (displays.DisplayError, AdbError) as err:
             raise ToggleError(502, str(err)) from err
         return "The laptop can show this phone."
 
     def _start(self, from_phone):
+        if self.ring:
+            try:
+                return self._open_ring(from_phone)
+            except PageError as err:
+                log.warning("%s Showing the phone instead.", err)
+        return self._show_phone(from_phone)
+
+    def _open_ring(self, from_phone):
+        try:
+            screen = displays.pick_screen(self.find_displays(), self.screen)
+        except displays.DisplayError as err:
+            raise ToggleError(502, str(err)) from err
+        self._refuse_from_a_dark_phone()
+        began = time.monotonic()
+        self.ring.open(screen)
+        self.watch_screen()
+        threading.Thread(target=self._look_at_phone, args=(from_phone,), daemon=True).start()
+        log.info("Ring with %d cards on %s after %.1f s", len(self.ring.cards), screen.name, time.monotonic() - began)
+        return "Flick left or right to choose, then forward to open."
+
+    def _look_at_phone(self, from_phone):
+        """While someone chooses: connect to the phone, and put its screen on its card."""
+        try:
+            with self._adb_lock:
+                if self.player.is_running() or self.adb.ensure_connected(phone_is_here=from_phone) != "Awake":
+                    return
+            self.ring.show_phone(self.adb.picture())
+        except (AdbError, OSError) as err:
+            log.info("No picture of the phone: %s", err)  # choosing it will explain that
+
+    def _choose(self, from_phone):
+        """A flick forward while the ring is open: open what is in front, or come back from it."""
+        ring = self.ring
+        if ring.mode == "item":
+            ring.come_back()
+            self._stop_player()
+            return "Back to the ring."
+        if ring.is_starting:
+            ring.hurry()
+            return "Skipped the opening screen."
+        card = ring.front
+        if card.kind == "close":
+            ring.close()
+            return "Closed."
+        if card.kind == "window":
+            try:
+                ring.show_window()
+            except LookupError as err:
+                raise ToggleError(409, str(err)) from err
+            return f"Opened {card.window.app}."  # the title can be private, and this ends up in logs
+        ring.zoom_in(waiting=True)
+        try:
+            message = self._show_phone(from_phone, covered=True)
+        except ToggleError as err:
+            ring.come_back(str(err))
+            raise
+        ring.step_aside()
+        if ring.screen.internal:  # on a TV the mirror is always on top
+            self.player.focus()
+        return message
+
+    def on_key(self, order):
+        """What someone does on the laptop itself while the ring is in front."""
+        do = order.get("do")
+        try:
+            if do == "turn":
+                if not self._lock.locked() and self.choosing and self.ring.mode == "ring":
+                    self.ring.turn(max(-20, min(20, int(order["by"]))))
+            elif do in ("forward", "close"):
+                log.info("On the laptop: %s", self.handle("toggle" if do == "forward" else "stop", False, by_hand=True))
+        except ToggleError as err:
+            log.info("On the laptop: %s", err)
+
+    def _ring_was_closed(self):
+        log.info("The ring was closed on the laptop")
+        self._last_change = time.monotonic()
+        self.prepare_ring()
+
+    def prepare_ring(self):
+        """Open the ring's window out of sight, so that a flick doesn't have to wait for it."""
+        if self.ring:
+            try:
+                self.ring.page.start()
+            except PageError as err:
+                log.warning("%s", err)
+
+    def _show_phone(self, from_phone, covered=False):
         began = time.monotonic()
         try:
             screen = displays.pick_screen(self.find_displays(), self.screen)
@@ -174,7 +294,7 @@ class Caster:
             if self.require_screen_on and wakefulness != "Awake":
                 raise ToggleError(409, "Ignored: the phone's screen is off.")
             connected = time.monotonic()
-            self.player.start(self.adb.serial, screen, self.start_timeout)
+            self.player.start(self.adb.serial, screen, self.start_timeout, covered)
         except (displays.DisplayError, AdbError, PlayerError) as err:
             raise ToggleError(502, str(err)) from err
         self.watch_screen()
@@ -184,7 +304,7 @@ class Caster:
         return f"Now showing on {'the laptop' if screen.internal else screen.name}."
 
     def watch_screen(self):
-        """Keep an eye on the monitor for as long as the open mirror lasts."""
+        """Keep an eye on the monitor for as long as something is open on it."""
         self._session += 1
         threading.Thread(target=self._stop_if_screen_goes, args=(self._session,), daemon=True).start()
 
@@ -203,10 +323,10 @@ class Caster:
         with self._lock:
             if self._session != session:
                 return
-            log.warning("The mirror's screen was turned off, closing the mirror")
+            log.warning("The screen was turned off, closing what was on it")
             try:
-                self.player.stop()
-            except PlayerError as err:
+                self._end()
+            except ToggleError as err:
                 log.error("%s", err)
 
     def _left_the_screen(self, shown):
@@ -216,7 +336,7 @@ class Caster:
             return True
         if screen.internal:
             return False  # then only the user can have moved it
-        rect = self.player.window_rect()
+        rect = self.ring and self.ring.rect() or self.player.window_rect()
         if rect is None:
             return False
         # The TV itself may move: closing the lid makes it the only display. And a
@@ -226,17 +346,31 @@ class Caster:
             d.x <= x < d.x + d.width and d.y <= y < d.y + d.height for d in shown if d is not screen
         )
 
-    def _stop(self):
-        # Only a definite "screen off" blocks a stop. If adb can't answer, stopping
-        # is still the right thing to do.
-        if self.require_screen_on and self.adb.wakefulness(timeout=1) in ("Asleep", "Dozing"):
+    def _refuse_from_a_dark_phone(self):
+        # Only a definite "screen off" counts. If adb can't answer, the flick is
+        # still the best sign that someone is there.
+        if self.require_screen_on and self.adb.wakefulness(self.dark_check_seconds) in ("Asleep", "Dozing"):
             raise ToggleError(409, "Ignored: the phone's screen is off.")
+
+    def _stop(self, by_hand):
+        if not by_hand:
+            self._refuse_from_a_dark_phone()
         self.windows.pick()  # or the list would stay open
+        self._end()
+        return "Stopped."
+
+    def _end(self):
+        try:
+            self._stop_player()
+        finally:
+            if self.ring:
+                self.ring.close()
+
+    def _stop_player(self):
         try:
             self.player.stop()
         except PlayerError as err:
             raise ToggleError(502, str(err)) from err
-        return "Stopped."
 
     def keep_connected(self, interval):
         """Reconnect in the background, so a flick doesn't have to wait for it."""
@@ -346,6 +480,8 @@ class Handler(BaseHTTPRequestHandler):
         body = {"ok": ok, "message": message, **more}
         if show_state:
             body["state"] = self.server.caster.state
+            if self.server.caster.choosing:
+                body["ring"] = "open" if self.server.caster.ring.mode == "ring" else "chosen"
         data = json.dumps(body).encode()
         try:
             self.send_response(status)
@@ -543,6 +679,9 @@ def setup_logging():
 def make_server(parser, local_test=False):
     adb = build_adb(parser)
     laptop = parser["laptop"]
+    flick_opens = laptop.get("flick_opens", "").strip().lower() or "ring"
+    if flick_opens not in ("ring", "phone"):
+        raise ConfigError(f"flick_opens in config.ini must be ring or phone, not '{flick_opens}'")
     player = Player(
         [find_program("scrcpy", laptop.get("scrcpy_path", "").strip())],
         shlex.split(laptop.get("scrcpy_args", "")),
@@ -556,6 +695,7 @@ def make_server(parser, local_test=False):
         cooldown=number(parser, "laptop", "cooldown_seconds", 2),
         start_timeout=number(parser, "laptop", "start_timeout_seconds", 12),
         windows=WindowList(number(parser, "laptop", "pick_after_seconds", 1.5)),
+        ring=Ring(look_around=Around(adb.battery)) if flick_opens == "ring" else None,
     )
     host, allowed = ("127.0.0.1", {"127.0.0.1"}) if local_test else ("0.0.0.0", {adb.phone_ip})
     port = int(number(parser, "shared", "port", 8765))
@@ -584,6 +724,7 @@ def cmd_serve(args):
             server.caster.adb.start_server()
         except (AdbError, OSError) as err:
             log.warning("%s", err)
+        server.caster.prepare_ring()
         if interval > 0:
             server.caster.keep_connected(interval)
 

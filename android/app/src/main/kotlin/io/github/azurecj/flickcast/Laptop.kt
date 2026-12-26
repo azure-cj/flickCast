@@ -60,10 +60,24 @@ data class Pairing(
     }
 }
 
-/** [sharing] is null when the laptop did not say. [onPhone]: the reason is here, not on the laptop. */
-data class Reply(val ok: Boolean, val message: String, val sharing: Boolean? = null, val onPhone: Boolean = false)
+/** What the laptop has on its screen for this phone. */
+enum class Showing {
+    NOTHING,
 
-/** What the phone can ask of the laptop. Windows are the ones Alt+Tab shows. */
+    /** The ring, to choose from with flicks. */
+    RING,
+
+    /** Something that was chosen in the ring, and that a flick forward leads back from. */
+    CHOSEN,
+
+    /** This phone, without a ring around it. */
+    PHONE,
+}
+
+/** [showing] is null when the laptop did not say. [onPhone]: the reason is here, not on the laptop. */
+data class Reply(val ok: Boolean, val message: String, val showing: Showing? = null, val onPhone: Boolean = false)
+
+/** What the phone can ask of the laptop. Windows are the ones Alt+Tab shows, or the cards of the ring. */
 enum class Ask(val method: String, val path: String) {
     TOGGLE("POST", "/toggle"),
     START("POST", "/start"),
@@ -118,9 +132,13 @@ class Laptop(
             Reply(
                 answer.optBoolean("ok"),
                 answer.optString("message").ifEmpty { "The laptop gave no reason." },
-                sharing = when (answer.optString("state")) {
-                    "playing" -> true
-                    "stopped" -> false
+                showing = when (answer.optString("state")) {
+                    "playing" -> when (answer.optString("ring")) {
+                        "open" -> Showing.RING
+                        "chosen" -> Showing.CHOSEN
+                        else -> Showing.PHONE
+                    }
+                    "stopped" -> Showing.NOTHING
                     else -> null
                 },
             )
