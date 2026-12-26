@@ -77,6 +77,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        app.checkScreen()
         app.checkSettings()
         app.dropOldAnswer()
         app.startWatching()

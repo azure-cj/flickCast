@@ -18,7 +18,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
@@ -31,8 +30,8 @@ class FlickService : Service() {
     private var feed: SensorFeed? = null
 
     private val screen = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) =
-            app.state.update { it.copy(screenOn = intent.action == Intent.ACTION_SCREEN_ON) }
+        // The news can come late, when the screen has long changed again.
+        override fun onReceive(context: Context, intent: Intent) = app.checkScreen()
     }
 
     override fun onCreate() {
