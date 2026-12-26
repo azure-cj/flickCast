@@ -44,6 +44,7 @@ let promised = null; // [when, number]: tell the listener once "when" is true
 // ---- movement ----
 
 function wake() {
+  if (!cards.length) return;
   busy = true;
   if (frame) return;
   last = performance.now();
@@ -51,6 +52,8 @@ function wake() {
 }
 
 function tick(now) {
+  frame = 0; // so that a mistake below can't stop everything for good
+  if (!cards.length) return;
   const dt = Math.min(0.034, Math.max(0, now - last) / 1000);
   last = now;
   if (busy) {
@@ -349,7 +352,8 @@ function deal(list) {
     if (!old) return build(card);
     before.delete(card.id);
     const changed = old.picture !== card.picture || old.icon !== card.icon;
-    Object.assign(old, card);
+    // What the list doesn't mention is gone: a minimised window has no picture any more.
+    Object.assign(old, { picture: undefined, large: undefined, icon: undefined, shape: undefined }, card);
     if (changed) refresh(old);
     return old;
   });
@@ -469,6 +473,16 @@ const orders = {
     promise(order.number, () => v.ms < UNFOLD + 900);
     wake();
   },
+  // The page stays open out of sight, but what it showed is private.
+  forget() {
+    cancelAnimationFrame(frame);
+    frame = 0; busy = false; promised = null; opened = null;
+    deal([]);
+    $('opened').replaceChildren();
+    for (const word of [...words, $('kind')]) put(word, { text: '' });
+    explain('');
+    tellAround({});
+  },
   picture(order) {
     const card = cards.find((c) => c.id === order.id);
     if (card) { Object.assign(card, order); refresh(card); }
@@ -487,9 +501,8 @@ function pick(card) {
 }
 const KEYS = { ArrowRight: { do: 'turn', by: 1 }, ArrowLeft: { do: 'turn', by: -1 }, Enter: { do: 'forward' }, ' ': { do: 'forward' }, Escape: { do: 'close' } };
 addEventListener('keydown', (event) => {
-  if (!KEYS[event.key]) return;
-  event.preventDefault();
-  if (!event.repeat || event.key.startsWith('Arrow')) tell('key', KEYS[event.key]);
+  event.preventDefault(); // F5 would load the page again, without its cards
+  if (KEYS[event.key] && !(event.ctrlKey || event.altKey || event.metaKey) && (!event.repeat || event.key.startsWith('Arrow'))) tell('key', KEYS[event.key]);
 });
 let mouse = 0;
 addEventListener('mousemove', (event) => {

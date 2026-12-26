@@ -52,13 +52,23 @@ class Caster(private val app: App) {
         app.state.update { it.copy(sending = true) }
         app.scope.launch {
             val began = SystemClock.elapsedRealtime()
+            // Someone may have used the laptop's keyboard since, and then "Open" would mean something else.
+            if (ask == Ask.TOGGLE && !byFlick) {
+                val asked = send(Ask.STATUS, pairing, home)
+                if (asked.showing != now.showing) {
+                    app.state.update { it.copy(sending = false) }
+                    if (asked.showing == null) finish(asked, byFlick = false)
+                    return@launch
+                }
+            }
             val reply = send(ask, pairing, home)
             app.note("${reply.message} (${((SystemClock.elapsedRealtime() - began) / 1000.0).show(1)} s)")
             val choosing = reply.showing == Showing.RING || reply.showing == Showing.CHOSEN
             readyAt = SystemClock.elapsedRealtime() + if (choosing) CHOOSING_MS else COOLDOWN_MS
             app.state.update {
-                // On the connection page this tells more than the test did. Stopping tells nothing.
-                val tells = it.check?.running == false && (!reply.ok || (reply.showing ?: Showing.NOTHING) != Showing.NOTHING)
+                // On the connection page this tells more than the test did. Stopping tells nothing, and
+                // the ring opens even if the laptop can't show the phone.
+                val tells = it.check?.running == false && !choosing && (!reply.ok || reply.showing == Showing.PHONE)
                 it.copy(sending = false, check = if (tells) reply.toCheck(pairing) else it.check)
             }
             finish(reply, byFlick)

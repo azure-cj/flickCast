@@ -18,6 +18,7 @@ LONG_AGO = 1800  # after this many seconds the whole opening plays again
 AROUND_SECONDS = 5  # how often to look at what is playing, and
 SLOW_SECONDS = 60  # at the batteries and the Wi-Fi
 FADE_IN, FADE_OUT, CROSS_FADE = 0.3, 0.4, 0.14
+NO_ANSWER = "The ring's window did not answer."
 SETTLE_SECONDS = 0.15  # a window needs this to draw itself in its new size
 
 
@@ -55,7 +56,7 @@ class Ring:
         self.cards = []
         self.screen = None
         self.problem = ""
-        self.on_end = lambda: None  # called when it ends without a flick
+        self.on_end = lambda: None  # called when someone closes it on the laptop
         self.mirror = lambda: None  # the phone's own window, which already has a card
         self._lock = threading.RLock()
         self._opened_at = self._closed_at = float("-inf")
@@ -97,7 +98,8 @@ class Ring:
             if not self.page.done(self.page.send("open", cards=self._for_page(), at=0), 3):
                 self.mode = "off"
                 self.page.stop()
-                raise PageError("The ring's window did not answer.")
+                self._forget()
+                raise PageError(NO_ANSWER)
             self._opened_at = time.monotonic()
             self._full = self._opened_at - self._closed_at > LONG_AGO
             self.page.send("start", full=self._full)
@@ -109,28 +111,36 @@ class Ring:
         with self._lock:
             if not self.is_open:
                 return
-            chosen, self.mode = self.mode == "ring", "off"
+            self.mode = "off"
             self._closed_at = time.monotonic()
-            if chosen:
+            if self.page.is_showing:
                 self.page.done(self.page.send("close"), 1)
                 self.page.vanish(FADE_OUT)
                 if self._was_in_front and self.desk.exists(self._was_in_front):
                     self.desk.activate(self._was_in_front)
             self._put_back()
-            self.page.forget()  # these are pictures of private windows
+            self._forget()
+
+    def _forget(self):
+        """Drop the pictures here and in the page, which stays open out of sight: they are private."""
+        self.page.forget()
+        self.page.send("forget")
 
     def rect(self):
         """Where the ring is on the desktop, or None while something else is in front of it."""
         return self.page.rect() if self.page.is_showing else None
 
-    def _window_closed(self):
-        """Someone closed the ring's window on the laptop itself."""
-        if not self.is_open:
-            return
-        self.mode = "off"
-        self._closed_at = time.monotonic()
-        self._put_back()
-        self.page.forget()
+    def _window_closed(self, was_showing):
+        """Someone closed or minimised the ring's window on the laptop itself."""
+        if not was_showing:
+            return  # it only waited behind what was chosen, and come_back() opens a new one
+        with self._lock:
+            if not self.is_open or self.page.is_showing:
+                return  # by now it was closed, or opened again
+            self.mode = "off"
+            self._closed_at = time.monotonic()
+            self._put_back()
+            self._forget()
         self.on_end()
 
     def _put_back(self):
@@ -158,7 +168,7 @@ class Ring:
         self.page.done(self.page.send("enter", waiting=waiting), 2.5)
 
     def show_window(self):
-        """Open the window on the front card. Raises LookupError if it is gone."""
+        """Open the window on the front card. Raises LookupError if that is not possible."""
         with self._lock:
             hwnd = self.front.window.hwnd
             if not self.desk.exists(hwnd):
@@ -166,6 +176,11 @@ class Ring:
                 raise LookupError("That window has been closed.")
             self.zoom_in()
             self._large = self.desk.Large(hwnd, self.screen)
+            if self._large.refused:
+                self._large = None
+                refused = "That program runs as administrator, so flickCast can't open it."
+                self.come_back(refused)
+                raise LookupError(refused)
             self.desk.activate(hwnd)
             time.sleep(SETTLE_SECONDS)
             self.step_aside()
@@ -177,8 +192,11 @@ class Ring:
         self.page.vanish(CROSS_FADE)
 
     def come_back(self, problem=""):
-        """From one thing on the full screen to the ring around it."""
+        """From one thing on the full screen to the ring around it. Raises PageError if the ring's
+        window can't be opened any more."""
         with self._lock:
+            if not self.is_open:
+                return  # someone closed it in the meantime
             self.problem = problem
             if self.page.is_showing:
                 self.mode = "ring"
@@ -188,13 +206,27 @@ class Ring:
                 return
             self.page.start()
             self._refresh()
-            self.page.cover(self.screen)
-            number = self.page.send("prepare", cards=self._for_page(), at=self.at, zoomed=True, problem=problem)
-            self.page.done(number, 1.5)
+            if not self._prepare():
+                self.page.stop()  # it may have crashed, so give it one more chance
+                self.page.start()
+                if not self._prepare():
+                    self.page.stop()
+                    raise PageError(NO_ANSWER)
             self.page.appear()
             self.mode = "ring"
             self.page.done(self.page.send("back", problem=problem), 1)
-            self._put_back()
+            if self._large:
+                self._put_back()
+                time.sleep(SETTLE_SECONDS)
+                if self.desk.in_front() != self.page.window:  # a maximised window takes the keyboard
+                    self.desk.activate(self.page.window)
+
+    def _prepare(self):
+        """Draw the ring's window as it has to look when it appears again."""
+        self.page.cover(self.screen)
+        self._show_around(self.look_around.last)
+        number = self.page.send("prepare", cards=self._for_page(), at=self.at, zoomed=True, problem=self.problem)
+        return self.page.done(number, 3)
 
     # --- the cards ---
 
@@ -220,13 +252,15 @@ class Ring:
     def _look(self, card, window):
         card.window = window
         card.name = window.title or window.app
-        card.about = f"{window.app}{', minimised' if window.minimised else ''}"
+        card.about = ", ".join(filter(None, (window.app, window.minimised and "minimised"))) or "window"
+        card.about = card.about[0].upper() + card.about[1:]
         card.looks = {"app": window.app}
         for what, data in (("large", window.picture), ("picture", window.small), ("icon", window.icon)):
             if data:
                 card.looks[what] = self._keep(data)
         if window.picture:
             card.looks["shape"] = shape(window.picture)
+        window.picture = window.small = window.icon = None  # the page has them until the ring closes
 
     def _keep(self, data):
         self._pictures += 1

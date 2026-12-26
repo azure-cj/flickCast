@@ -73,12 +73,14 @@ class FlickService : Service() {
         val sides = SideFlicks()
         feed = SensorFeed(this) { sample ->
             app.movement.add(sample)
+            val now = app.state.value
+            val found = sides.feed(sample)
+            // Even one that does nothing now must not count as a flick forward.
+            if (found != null && now.sharing) detector.sideFlickAt = sample.t
             // Flicks to a side mean something only while there is something to go through.
-            val canMove = app.state.value.canMove
-            val side = sides.feed(sample).takeIf { canMove }
-            val sideReason = sides.lastReason.takeIf { canMove }.orEmpty()
+            val side = found.takeIf { now.canMove }
+            val sideReason = sides.lastReason.takeIf { now.canMove }.orEmpty()
             sides.lastReason = ""
-            if (side != null) detector.sideFlickAt = sample.t
             val flick = detector.feed(sample)
             val reason = detector.lastReason
             detector.lastReason = ""

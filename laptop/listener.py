@@ -232,8 +232,16 @@ class Caster:
     def _choose(self, from_phone):
         """A flick forward while the ring is open: open what is in front, or come back from it."""
         ring = self.ring
+        try:  # closing the lid can have moved it
+            ring.screen = displays.pick_screen(self.find_displays(), self.screen)
+        except displays.DisplayError:
+            pass  # a locked laptop says the same as a missing TV, which watch_screen looks after
         if ring.mode == "item":
-            ring.come_back()
+            try:
+                ring.come_back()
+            except PageError as err:
+                self._end()
+                raise ToggleError(502, str(err)) from err
             self._stop_player()
             return "Back to the ring."
         if ring.is_starting:
@@ -248,7 +256,7 @@ class Caster:
                 ring.show_window()
             except LookupError as err:
                 raise ToggleError(409, str(err)) from err
-            return f"Opened {card.window.app}."  # the title can be private, and this ends up in logs
+            return f"Opened {card.window.app or 'the window'}."  # the title can be private, and this ends up in logs
         ring.zoom_in(waiting=True)
         try:
             message = self._show_phone(from_phone, covered=True)
@@ -297,6 +305,8 @@ class Caster:
             self.player.start(self.adb.serial, screen, self.start_timeout, covered)
         except (displays.DisplayError, AdbError, PlayerError) as err:
             raise ToggleError(502, str(err)) from err
+        except OSError as err:
+            raise ToggleError(502, f"Windows could not start adb or scrcpy: {err}") from err
         self.watch_screen()
         done = time.monotonic()
         log.info("Mirror on %s after %.1f s (adb %.1f s, scrcpy %.1f s)",
@@ -313,7 +323,10 @@ class Caster:
         missed = 0
         while missed < 2:  # one bad reading can be the layout changing
             time.sleep(self.screen_check_seconds)
-            if self._session != session or self.state == "stopped":
+            if self._session != session:
+                return
+            if self.state == "stopped":
+                self._leave_the_ring(session)
                 return
             try:
                 shown = self.find_displays()
@@ -328,6 +341,12 @@ class Caster:
                 self._end()
             except ToggleError as err:
                 log.error("%s", err)
+
+    def _leave_the_ring(self, session):
+        """The mirror ended by itself, so nobody comes back to the ring, which still holds pictures."""
+        with self._lock:
+            if self._session == session and self.ring and not self.player.is_running():
+                self.ring.close()
 
     def _left_the_screen(self, shown):
         try:

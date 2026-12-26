@@ -194,8 +194,9 @@ private fun Status(state: State, onConnection: () -> Unit) {
         state.sending -> "This can take a few seconds."
         state.home == null -> "Join the Wi-Fi your laptop is on."
         error != null -> if (state.sharing) null else "Tried at ${time(error.at)}."
-        state.showing == Showing.RING -> "Flick left or right, then forward to open."
-        state.showing == Showing.CHOSEN -> "Flick forward to go back to the ring."
+        state.showing == Showing.RING ->
+            if (state.enabled) "Flick left or right, then forward to open." else "Tap Next or Previous, then Open."
+        state.showing == Showing.CHOSEN -> "${if (state.enabled) "Flick forward" else "Tap Back"} to go back to the ring."
         state.sharing -> state.answer?.text ?: "This phone is on the laptop's screen."
         !state.enabled -> "You can still tap Start."
         else -> "Flick forward or tap Start."
@@ -374,9 +375,14 @@ private fun Flicks(state: State, app: App, onAdjust: () -> Unit) {
         Switch(state.enabled, app::setEnabled, Modifier.semantics { contentDescription = "Flicks" })
     }
     Column(Modifier.alpha(if (state.enabled) 1f else 0.5f)) {
-        FlickRow(Move.FORWARD, "Start or stop", "Flick forward")
-        FlickRow(Move.LEFT, "Next window", "Flick left")
-        FlickRow(Move.RIGHT, "Previous window", "Flick right")
+        val forward = when (state.showing) {
+            Showing.RING -> "Open the card"
+            Showing.CHOSEN -> "Back to the ring"
+            else -> "Start or stop"
+        }
+        FlickRow(Move.FORWARD, forward, "Flick forward")
+        FlickRow(Move.LEFT, "Next ${state.what}", "Flick left")
+        FlickRow(Move.RIGHT, "Previous ${state.what}", "Flick right")
     }
     Text(
         when {
@@ -496,7 +502,7 @@ private fun MainButton(
 }
 
 /** What flicks to the left and right go through. */
-private val State.what get() = if (showing == Showing.PHONE) "window" else "card"
+private val State.what get() = if (showing == Showing.RING || showing == Showing.CHOSEN) "card" else "window"
 
 /** What a flick forward would do now. */
 @Composable

@@ -1,14 +1,14 @@
 # flickCast
 
-Flick your Android phone and its screen appears fullscreen on your Windows laptop. Flick again to stop. While it shows, a flick to the left or right moves through the laptop's open windows, like Alt+Tab.
+Flick your Android phone, and your Windows laptop shows a ring with every open window and the phone itself. Flick left or right to turn it, and forward to open what is in front, fullscreen.
 
-An app on the phone notices the flick and tells the laptop, and the laptop opens [scrcpy](https://github.com/Genymobile/scrcpy) over Wi-Fi. It can also use a TV on the laptop's HDMI port.
+An app on the phone notices the flick and tells the laptop. The laptop draws the ring, and shows the phone's screen with [scrcpy](https://github.com/Genymobile/scrcpy) over Wi-Fi. It can also use a TV on the laptop's HDMI port.
 
 ```
 phone                            laptop
-flickCast app  -- "toggle" -->   listener.py  -- starts scrcpy -->   phone's screen, fullscreen
-               -- "next"   -->   listener.py  -- presses keys  -->   Windows' Alt+Tab list
-               <-- picture and sound over wireless adb --
+flickCast app  -- "toggle" -->   listener.py  -- opens  -->   the ring, or what is in front of it
+               -- "next"   -->   listener.py  -- turns  -->   the ring
+               <-- picture and sound of the phone over wireless adb --
 ```
 
 ## What you need
@@ -64,22 +64,27 @@ powershell -ExecutionPolicy Bypass -File laptop\install.ps1
 
 This starts the listener now and at every login, without a window. It also adds a firewall rule that lets only the phone in, which is why Windows asks for permission. Undo both with `-Remove`.
 
-The app's **Connection** page then tests everything without showing the phone. Tap **Start** to try the whole chain, and **Stop** to end it. Then try a flick: hold the phone upright, facing you, and tip its top edge sharply away from you.
+The app's **Connection** page then tests everything without showing the phone. Tap **Start** to open the ring. Then try a flick: hold the phone upright, facing you, and tip its top edge sharply away from you.
 
-## Switching windows
+## The ring
 
-While the phone is showing on the laptop:
+| Flick | In the ring | While something fills the screen |
+| --- | --- | --- |
+| Forward | Opens the card in front | Goes back to the ring |
+| Left | Turns to the next card | |
+| Right | Turns to the previous card | |
 
-| Flick | What happens |
-| --- | --- |
-| Left | Opens the list of windows and goes to the next one |
-| Right | Goes to the previous one |
-| Stop flicking | After 1.5 seconds the highlighted window opens |
-| Forward | Stops showing the phone |
+The first card is the phone, then come the open windows, the last used one first. **Close** is the last card, one flick to the right of the phone. It ends the ring and leaves your windows as they were.
 
-For a flick to the side, tip the top edge left or right, or turn your forearm so that the screen faces that way, and let the hand come back at once. Turning the phone and leaving it there doesn't count, so you can still watch videos sideways. The app also has buttons for the next and previous window.
+For a flick to the side, tip the top edge left or right, or turn your forearm so that the screen faces that way, and let the hand come back at once. Turning the phone and leaving it there doesn't count, so you can still watch videos sideways. The app has buttons for all three flicks.
 
-The phone is one of the windows in the list, so you can flick back to it. `pick_after_seconds` in `config.ini` changes the pause. Windows doesn't let other programs press keys while one that runs as administrator is in front, or while the laptop is locked.
+On the laptop itself, the arrow keys, Enter and Escape do the same, and so does a click on a card. Next to the cards the ring shows the time, both batteries, the Wi-Fi and what is playing. The long opening plays when the ring hasn't been open for half an hour. A flick skips it.
+
+A browser counts as one window, whatever tabs it has. The ring itself is drawn by Microsoft Edge, which waits out of sight so that the ring opens at once. The page it shows loads nothing from the internet.
+
+### Showing the phone right away
+
+With `flick_opens = phone` in `config.ini` there is no ring. A flick forward shows the phone, and the next one stops it. In between, flicks to the left and right go through Windows' Alt+Tab list, and the highlighted window opens 1.5 seconds after the last one. `pick_after_seconds` changes that pause. Windows doesn't let other programs press keys while one that runs as administrator is in front, or while the laptop is locked.
 
 ## Tuning
 
@@ -127,11 +132,13 @@ When a flick fails, the phone shows why, and its notification has the full text.
 | "This phone's address changed" | Turn the phone's Wi-Fi off and on, which can bring the old address back. If it doesn't, plug the phone in, then run `pair` and `install.ps1` again. To stop this happening, reserve the address in the router. |
 | Flicks only work while the app is open, or stop after a while | The phone froze or closed the app. Do everything under **Finish setting up** in the app. On Infinix, Tecno and itel phones that includes the button on the home screen, and the auto-start list in **Phone Master**. If the phone closes the app anyway, it comes back within minutes of using the phone. |
 | flickCast isn't in the list of recent apps | That is on purpose, because swiping it away there would stop flicks. To stop them yourself, turn them off in the app. |
+| A flick shows the phone right away, without the ring | Edge is missing or didn't start. `logs/listener.log` says why. |
+| A card shows only an icon | That window is minimised, or didn't answer in time. It opens as usual. |
 | "The TV is not connected" | This appears with `screen = tv`. Turn the TV on, pick the right HDMI input, and set Win+P to Extend. |
 | The sound comes from the laptop, not the TV | Choose the TV as the output device in Windows sound settings. |
 | The picture stutters | In `scrcpy_args`, lower `--video-bit-rate` to `4M` or `--max-size` to `1280`. |
 | The picture froze | The Wi-Fi dropped. The mirror closes by itself after about 10 seconds. |
-| Black picture after unlocking | A known problem on some phones. Flick to stop the mirror, wait about 5 seconds, then flick again. |
+| Black picture after unlocking | A known problem on some phones. Flick to go back to the ring, wait about 5 seconds, then open the phone again. |
 | Nothing works with the laptop closed | Closing the lid puts it to sleep. Change that in Windows power settings. |
 
 **Recovering without a cable.** Turn on **Wireless debugging** in Developer options, choose **Pair device with pairing code**, and run `adb pair` on the laptop with the address and code it shows. After a restart, turning on Wireless debugging is then enough.
@@ -161,7 +168,8 @@ Afterwards, press Ctrl+C in the first window and run `Start-ScheduledTask flickC
 
 - The listener answers only the phone's IP address, and only with the right token. The firewall rule blocks everyone else before that.
 - The app works only on the Wi-Fi where the laptop is, and sends the token only after the laptop has proved that it knows it.
-- The token travels over plain HTTP, so your Wi-Fi password is what keeps it private. All it can do is start and stop the mirror and switch windows.
+- The token travels over plain HTTP, so your Wi-Fi password is what keeps it private. All it can do is open and close the ring and the mirror, and switch windows.
+- The ring's page is served only inside the laptop, at an address that changes with every start. Pictures of your windows stay in memory and are dropped when the ring closes.
 - The app asks for no access to your location, files or screen. Its settings can only be changed in the app and over adb.
 - Wireless adb is the bigger door. While it is on, anyone on your Wi-Fi can ask to connect, and the phone shows a prompt. Never approve one you didn't expect. Restarting the phone turns it off.
 - `config.ini` holds the token and is never committed.

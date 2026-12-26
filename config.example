@@ -14,7 +14,7 @@ phone_ip = 192.168.1.20
 port = 8765
 
 [laptop]
-# Where the phone's screen opens: laptop, tv, part of a monitor's name such as LG,
+# Where everything opens: laptop, tv, part of a monitor's name such as LG,
 # or a number from "listener.py displays". Numbers change when a display is added
 # or removed. "tv" is the monitor on HDMI.
 screen = laptop

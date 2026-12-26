@@ -168,10 +168,11 @@ def _process(hwnd):
 
 
 def _program(hwnd):
-    """The path of the program behind a window."""
+    """The path of the program behind a window, or "" if Windows doesn't tell."""
     pid = _process(hwnd)
     if _text(_GetClassName, hwnd) == STORE_FRAME:  # drawn by Windows around the app's own window
-        pid = next((p for p in map(_process, _walk(_EnumChildWindows, hwnd)) if p != pid), pid)
+        # A minimised one has nothing inside, and "Application Frame Host" would tell nobody anything.
+        pid = next((p for p in map(_process, _walk(_EnumChildWindows, hwnd)) if p != pid), 0)
     handle = _OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
     if not handle:
         return ""
@@ -363,11 +364,13 @@ def _placement(hwnd):
 
 
 class Large:
-    """A window that fills a screen for a while, and then goes back to how it was."""
+    """A window that fills a screen for a while, and then goes back to how it was.
+    refused: Windows doesn't let us, because its program runs as administrator."""
 
     def __init__(self, hwnd, screen):
         self.hwnd = hwnd
-        self._before = None
+        self.refused = False
+        self._before = self._rect = None
         place = _placement(hwnd)
         frame = _frame(hwnd)
         if not place or not frame:
@@ -377,14 +380,17 @@ class Large:
         whole = frame[0]
         fills = (whole.left <= screen.x and whole.top <= screen.y
                  and whole.right >= screen.x + screen.width and whole.bottom >= screen.y + screen.height)
-        if here and not minimised and (_IsZoomed(hwnd) or fills):
-            return  # it fills the screen as it is
+        self._maximised = bool(_GetWindowLong(hwnd, GWL_STYLE) & WS_MAXIMIZEBOX)
+        if here and not minimised and (_IsZoomed(hwnd) or fills or not self._maximised):
+            return  # it is as large as it gets
+        if (minimised or not here) and not _ShowWindowAsync(hwnd, SW_RESTORE):
+            self.refused = True
+            return
         self._before = place
-        if minimised:
-            _ShowWindowAsync(hwnd, SW_RESTORE)
+        if place.showCmd == SW_SHOWNORMAL:
+            self._rect = whole  # Windows doesn't count half of the screen as a window's normal place
         if not here:
             self._move_to(screen)
-        self._maximised = bool(_GetWindowLong(hwnd, GWL_STYLE) & WS_MAXIMIZEBOX)
         if self._maximised:
             _ShowWindowAsync(hwnd, SW_MAXIMIZE)
 
@@ -408,7 +414,12 @@ class Large:
         now = _placement(self.hwnd) if before else None
         if not now or self._maximised and not _IsZoomed(self.hwnd) or now.showCmd == SW_SHOWMINIMIZED:
             return
+        if before.showCmd == SW_MAXIMIZE:  # on another screen, and a maximised window doesn't move there
+            _ShowWindowAsync(self.hwnd, SW_SHOWNOACTIVATE)
         before.flags |= WPF_ASYNCWINDOWPLACEMENT
         before.showCmd = {SW_SHOWMINIMIZED: SW_SHOWMINNOACTIVE, SW_SHOWNORMAL: SW_SHOWNOACTIVATE}.get(
             before.showCmd, before.showCmd)
         _SetWindowPlacement(self.hwnd, ctypes.byref(before))
+        if self._rect:
+            _SetWindowPos(self.hwnd, None, self._rect.left, self._rect.top, self._rect.right - self._rect.left,
+                          self._rect.bottom - self._rect.top, SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS)

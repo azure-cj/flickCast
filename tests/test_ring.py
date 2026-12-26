@@ -1,7 +1,8 @@
 """Tests the ring: what it shows, what flicks do to it, and the page in a real browser window."""
 
+import ctypes
+import dataclasses
 import http.client
-import io
 import json
 import struct
 import threading
@@ -37,17 +38,20 @@ class FakePage:
     def __init__(self):
         self.orders, self.files, self.is_showing, self.answers, self.problem = [], {}, False, True, None
         self.on_key = self.on_gone = lambda *_: None
+        self.starts = 0
 
     def start(self):
         if self.problem:
             raise page.PageError(self.problem)
+        self.starts += 1
 
     def send(self, do, **more):
         self.orders.append((do, more))
         return len(self.orders)
 
     def done(self, number, timeout):
-        return self.answers
+        """answers: whether it does, or one of these for each time that it is asked."""
+        return self.answers.pop(0) if isinstance(self.answers, list) else self.answers
 
     def cover(self, screen):
         self.is_showing, self.screen = True, screen
@@ -58,6 +62,10 @@ class FakePage:
     def vanish(self, seconds=0.0):
         self.is_showing = False
         self.orders.append(("(vanish)", {}))
+
+    def close_by_hand(self):
+        was_showing, self.is_showing = self.is_showing, False
+        self.on_gone(was_showing)
 
     def rect(self):
         s = self.screen
@@ -87,11 +95,14 @@ class FakeDesk:
     def __init__(self, *names):
         self.open = {i + 1: name for i, name in enumerate(names)}
         self.front, self.large, self.looks = 1, [], []
+        self.admin = set()  # windows that Windows keeps out of reach
         desk = self
 
         class Large:
             def __init__(self, hwnd, screen):
+                self.refused = hwnd in desk.admin
                 desk.large.append(hwnd)
+                desk.screen = screen
 
             def put_back(self):
                 desk.large.append("back")
@@ -233,19 +244,78 @@ class RingCase(unittest.TestCase):
     def test_closing_its_window_by_hand_ends_it(self):
         ended = []
         self.ring.on_end = lambda: ended.append(1)
-        self.page.on_gone()
+        self.page.close_by_hand()
         self.assertEqual(ended, [])
+        self.ring.open(SCREEN)
+        self.page.close_by_hand()
+        self.assertEqual((self.ring.mode, ended, self.page.files), ("off", [1], {}))
+        self.assertEqual(self.page.did()[-1], "forget")
+
+    def test_what_was_chosen_stays_when_the_page_behind_it_crashes(self):
         self.ring.open(SCREEN)
         self.ring.turn(1)
         self.ring.show_window()
-        self.page.on_gone()
-        self.assertEqual((self.ring.mode, ended, self.desk.large), ("off", [1], [1, "back"]))
+        self.page.close_by_hand()
+        self.assertEqual((self.ring.mode, self.desk.large), ("item", [1]))
+        self.ring.come_back()
+        self.assertEqual((self.ring.mode, self.page.is_showing, self.desk.large), ("ring", True, [1, "back"]))
+
+    def test_does_not_come_back_after_it_was_closed(self):
+        self.ring.open(SCREEN)
+        self.ring.zoom_in(waiting=True)
+        self.page.close_by_hand()
+        self.ring.come_back("The phone did not answer.")
+        self.assertEqual((self.ring.mode, self.page.is_showing), ("off", False))
+
+    def test_a_page_that_crashed_gets_a_second_chance(self):
+        self.ring.open(SCREEN)
+        self.ring.turn(1)
+        self.ring.show_window()
+        self.page.starts, self.page.answers = 0, [False, True, True]
+        self.ring.come_back()
+        self.assertEqual((self.ring.mode, self.page.starts), ("ring", 2))
+        self.assertEqual(self.page.last("around"), FACTS)
+        self.page.answers = True
+        self.ring.show_window()
+        self.page.answers = False
+        with self.assertRaises(page.PageError):
+            self.ring.come_back()
+        self.assertFalse(self.page.is_showing)
+
+    def test_a_program_that_runs_as_administrator(self):
+        self.ring.open(SCREEN)
+        self.ring.turn(3)
+        self.desk.admin.add(3)
+        with self.assertRaisesRegex(LookupError, "administrator"):
+            self.ring.show_window()
+        self.assertEqual((self.ring.mode, self.page.is_showing), ("ring", True))
+        self.assertIn("administrator", self.page.last("back")["problem"])
+        self.ring.turn(-1)
+        self.ring.show_window()
+        self.assertEqual(self.desk.large, [3, 2])
+
+    def test_the_ring_gets_the_keyboard_back(self):
+        self.ring.open(SCREEN)
+        self.ring.turn(1)
+        self.ring.show_window()
+        self.ring.come_back()
+        self.assertEqual(self.desk.front, self.page.window)
+
+    def test_keeps_no_pictures_of_private_windows(self):
+        self.ring.open(SCREEN)
+        self.ring.turn(1)
+        self.ring.show_window()
+        self.ring.close()
+        self.assertEqual(self.page.did()[-1], "forget")
+        self.assertEqual(self.page.files, {})
+        for card in self.ring.cards[1:-1]:
+            self.assertEqual((card.window.picture, card.window.small, card.window.icon), (None, None, None))
 
     def test_a_page_that_does_not_answer(self):
         self.page.answers = False
         with self.assertRaises(page.PageError):
             self.ring.open(SCREEN)
-        self.assertEqual((self.ring.is_open, self.page.is_showing), (False, False))
+        self.assertEqual((self.ring.is_open, self.page.is_showing, self.page.files), (False, False, {}))
 
     def test_the_phone_gets_its_picture(self):
         self.ring.show_phone(bmp())
@@ -351,14 +421,53 @@ class RingFlickCase(ListenerCase):
         self.assertEqual(self.flick()[:2], (409, "stopped"))
         self.assertEqual(self.ring.page.did(), [])
 
+    def test_a_phone_that_can_not_be_started_leads_back(self):
+        self.build_ring(screen="laptop")
+        self.flick()
+        self.player.command = ["C:/not/there/scrcpy.exe"]
+        status, state, message = self.flick()
+        self.assertEqual((status, state, self.ring.mode), (502, "playing", "ring"))
+        self.assertIn("could not start", message)
+        self.assertEqual(self.ring.page.last("back")["problem"], message)
+
+    def test_a_flick_ends_the_mirror_even_if_the_ring_does_not_come_back(self):
+        self.build_ring()
+        self.flick()
+        self.flick()
+        self.assertTrue(self.player.is_running())
+        self.ring.page.problem = "No Edge."
+        self.assertEqual(self.flick(), (502, "stopped", "No Edge."))
+        self.assertFalse(self.player.is_running())
+        self.assertEqual(self.ring.mode, "off")
+
+    def test_the_ring_follows_the_tv_when_the_lid_is_closed(self):
+        self.build_ring()
+        self.flick()
+        self.flick("/next")
+        self.flick()
+        self.assertEqual(self.ring.desk.screen.x, TV.x)
+        self.monitors = [dataclasses.replace(TV, x=0, y=0)]
+        self.flick()
+        self.assertEqual((self.ring.mode, self.ring.page.screen.x), ("ring", 0))
+
     def test_a_mirror_that_ends_by_itself_ends_the_ring(self):
         self.build_ring()
+        self.caster.screen_check_seconds = 60
         self.flick()
         self.flick()
         self.player.stop()
         self.assertEqual(self.call("/status", "GET")[1]["state"], "stopped")
         self.assertEqual(self.flick()[:2], (200, "playing"))
         self.assertEqual((self.ring.mode, self.ring.front.kind), ("ring", "phone"))
+
+    def test_a_mirror_that_ends_by_itself_leaves_no_pictures(self):
+        self.build_ring()
+        self.flick()
+        self.flick()
+        self.assertTrue(self.ring.page.files)
+        self.player.stop()
+        time.sleep(1)
+        self.assertEqual((self.ring.mode, self.ring.page.files), ("off", {}))
 
     def test_the_ring_closes_when_the_tv_goes_away(self):
         for steps in ((), ("/next", "/toggle")):
@@ -454,7 +563,12 @@ class PageCase(unittest.TestCase):
         self.dir = self.enterContext(__import__("tempfile").TemporaryDirectory(ignore_cleanup_errors=True))
         self.keys = []
         self.page = page.Page(self.keys.append, profile=self.dir)
-        self.addCleanup(self.page.stop)
+        self.addCleanup(self.end)
+
+    def end(self):
+        self.page.stop()
+        for proc in self.page._ending.values():  # they still use the folder
+            proc.wait(20)
 
     def get(self, path, host=None):
         server = self.page._server
@@ -497,10 +611,41 @@ class PageCase(unittest.TestCase):
         self.assertEqual(self.get(f"/{secret}/picture/1")[0], 404)
 
         gone = threading.Event()
-        self.page.on_gone = gone.set
+        self.page.on_gone = lambda was_showing: was_showing or gone.set()
         self.page._proc.kill()
         self.assertTrue(gone.wait(5))
         self.assertFalse(self.page.ready)
+
+    def test_a_window_that_someone_minimises_or_closes(self):
+        with mock.patch.object(ring, "SETTLE_SECONDS", 0):
+            shown = ring.Ring(self.page, FakeDesk("Mail"), FakeAround())
+            ended = threading.Event()
+            shown.on_end = ended.set
+            for how in (0xF020, 0xF060):  # what Win+D and Alt+F4 send
+                shown.open(self.FAR)
+                ctypes.windll.user32.PostMessageW(self.page.window, 0x112, how, 0)
+                self.assertTrue(ended.wait(4), hex(how))
+                self.assertEqual((shown.mode, self.page.is_showing), ("off", False))
+                ended.clear()
+                shown.open(self.FAR)  # and the ring opens again as if nothing had been
+                self.assertEqual(self.page.rect(), (9000, 0, 10280, 720))
+                shown.close()
+
+    def test_f5_does_not_load_the_page_again(self):
+        self.page.start()
+        orders = self.page._orders
+        self.page.cover(self.FAR)
+        inside = ctypes.windll.user32.FindWindowExW(self.page.window, None, "Chrome_RenderWidgetHostHWND", None)
+        for message in (0x100, 0x101):
+            ctypes.windll.user32.PostMessageW(inside or self.page.window, message, 0x74, 0)
+        time.sleep(1.5)
+        self.assertIs(self.page._orders, orders)
+        # Even a page without cards goes on afterwards.
+        self.page.send("turn", at=1)
+        number = self.page.send("open", cards=[{"id": "phone", "kind": "phone", "name": "Phone", "about": ""}], at=0)
+        self.assertTrue(self.page.done(number, 3))
+        self.page.send("start", full=False)
+        self.assertTrue(self.page.done(self.page.send("enter"), 3))
 
 
 if __name__ == "__main__":

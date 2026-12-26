@@ -32,7 +32,7 @@ EDGE_KEY = r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe"
 
 GWL_EXSTYLE, WS_EX_LAYERED, LWA_ALPHA = -20, 0x80000, 2
 HWND_TOPMOST = -1
-SW_HIDE = 0
+SW_HIDE, SW_SHOWNOACTIVATE = 0, 4
 SWP_NOACTIVATE, SWP_SHOWWINDOW = 0x10, 0x40
 JOB_LIMITS, KILL_ON_CLOSE = 9, 0x2000
 
@@ -49,6 +49,8 @@ _user32.SetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int, wintypes.LONG]
 _user32.SetLayeredWindowAttributes.argtypes = [wintypes.HWND, wintypes.COLORREF, ctypes.c_ubyte, wintypes.DWORD]
 _user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND] + [ctypes.c_int] * 4 + [wintypes.UINT]
 _user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+_user32.IsWindow.argtypes = [wintypes.HWND]
+_user32.IsIconic.argtypes = [wintypes.HWND]
 _kernel32.CreateJobObjectW.restype = wintypes.HANDLE
 _kernel32.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
 _kernel32.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
@@ -88,10 +90,19 @@ def find_edge():
     return path
 
 
-class Page:
-    """on_key gets what someone does on the laptop's keyboard or mouse. on_gone: the window was closed."""
+def _has_ended(proc, seconds):
+    try:
+        proc.wait(seconds)
+        return True
+    except subprocess.TimeoutExpired:
+        return False
 
-    def __init__(self, on_key=lambda order: None, on_gone=lambda: None, profile=None):
+
+class Page:
+    """on_key gets what someone does on the laptop's keyboard or mouse. on_gone: someone closed or
+    minimised the window, or it crashed. It gets whether the window was showing."""
+
+    def __init__(self, on_key=lambda order: None, on_gone=lambda was_showing: None, profile=None):
         self.on_key, self.on_gone = on_key, on_gone
         self.profile = Path(profile or Path(tempfile.gettempdir()) / "flickCast-ring")
         self._files = {}
@@ -101,13 +112,15 @@ class Page:
         self._news = threading.Condition()
         self._starting = threading.Lock()
         self._proc = self._window = self._server = self._job = None
+        self._folder, self._ending = None, {}  # the folder in use, and the last Edge that had each one
         self.is_showing = False
 
     # --- the window ---
 
     @property
     def ready(self):
-        return self._orders is not None and self._window is not None and self._proc.poll() is None
+        proc, window = self._proc, self._window
+        return bool(proc and window and self._orders and proc.poll() is None and _user32.IsWindow(window))
 
     def start(self, timeout=15):
         """Open the window out of sight, unless it is there already. Returns once it can be used."""
@@ -115,38 +128,71 @@ class Page:
             if self.ready:
                 return
             self.stop()
-            self._server = _Server(self)
-            threading.Thread(target=self._server.serve_forever, daemon=True).start()
-            hidden = subprocess.STARTUPINFO(dwFlags=subprocess.STARTF_USESHOWWINDOW, wShowWindow=SW_HIDE)
-            self._proc = proc = subprocess.Popen(
-                [find_edge(), f"--user-data-dir={self.profile}", "--no-first-run", "--no-default-browser-check",
-                 "--edge-kiosk-type=fullscreen", "--kiosk-idle-timeout-minutes=0", "--kiosk", self._server.url,
-                 # It shows one page of our own, so it can do without everything else.
-                 "--disable-extensions", "--disable-component-extensions-with-background-pages",
-                 "--disable-background-networking", "--disable-component-update", "--disable-sync",
-                 "--disable-default-apps", "--renderer-process-limit=1", "--hide-crash-restore-bubble",
-                 "--disable-background-timer-throttling", "--disable-renderer-backgrounding",
-                 "--disable-features=CalculateNativeWinOcclusion,Translate,msHubApps,msEdgeSidebarV2,msImplicitSignin"],
-                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                startupinfo=hidden, creationflags=subprocess.NORMAL_PRIORITY_CLASS)
-            self._job = self._job or _ends_with_us()
-            _kernel32.AssignProcessToJobObject(self._job, int(proc._handle))
-            wait_until(lambda: proc.poll() is not None or self._orders and self._find_window(), timeout)
-            if not self.ready:
+            try:
+                # On a busy laptop, an Edge that was ended can take many seconds to be gone. Until then
+                # it keeps its folder, and a new one with the same folder would leave everything to it.
+                for folder in (self.profile / "1", self.profile / "2"):
+                    if folder not in self._ending or _has_ended(self._ending[folder], 0):
+                        if self._open(folder, timeout):
+                            return
+            except OSError as err:
                 self.stop()
-                raise PageError("The ring's window did not open.")
-            style = _user32.GetWindowLongW(self._window, GWL_EXSTYLE)
-            _user32.SetWindowLongW(self._window, GWL_EXSTYLE, style | WS_EX_LAYERED)
-            self._see_through(0)
-            threading.Thread(target=self._watch, args=(proc,), daemon=True).start()
+                raise PageError(f"Windows did not start Edge for the ring: {err}") from err
+            raise PageError("Edge did not open the ring's window.")
+
+    def _open(self, folder, timeout):
+        """Returns False if Edge ended at once, and raises PageError if it runs but shows no window."""
+        self._folder = folder
+        self._server = _Server(self)
+        threading.Thread(target=self._server.serve_forever, daemon=True).start()
+        hidden = subprocess.STARTUPINFO(dwFlags=subprocess.STARTF_USESHOWWINDOW, wShowWindow=SW_HIDE)
+        self._proc = proc = subprocess.Popen(
+            [find_edge(), f"--user-data-dir={folder}", "--no-first-run", "--no-default-browser-check",
+             "--edge-kiosk-type=fullscreen", "--kiosk-idle-timeout-minutes=0", "--kiosk", self._server.url,
+             # It shows one page of our own, so it can do without everything else.
+             "--disable-extensions", "--disable-component-extensions-with-background-pages",
+             "--disable-background-networking", "--disable-component-update", "--disable-sync",
+             "--disable-default-apps", "--renderer-process-limit=1", "--hide-crash-restore-bubble",
+             "--disable-background-timer-throttling", "--disable-renderer-backgrounding",
+             "--disable-features=CalculateNativeWinOcclusion,Translate,msHubApps,msEdgeSidebarV2,msImplicitSignin"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            startupinfo=hidden, creationflags=subprocess.NORMAL_PRIORITY_CLASS)
+        self._job = self._job or _ends_with_us()
+        _kernel32.AssignProcessToJobObject(self._job, int(proc._handle))
+        wait_until(lambda: proc.poll() is not None or self._orders and self._find_window(), timeout)
+        if not self.ready:
+            ended = proc.poll() is not None
+            self.stop()
+            if ended:
+                return False
+            raise PageError(f"Edge opened no window for the ring within {timeout:g} seconds.")
+        style = _user32.GetWindowLongW(self._window, GWL_EXSTYLE)
+        _user32.SetWindowLongW(self._window, GWL_EXSTYLE, style | WS_EX_LAYERED)
+        self._see_through(0)
+        threading.Thread(target=self._watch, args=(proc,), daemon=True).start()
+        return True
 
     def _watch(self, proc):
-        proc.wait()
-        if self._proc is proc:
-            log.info("The ring's window was closed")
-            self._window = self._proc = None
-            self.is_showing = False
-            self.on_gone()
+        """Notice when the window goes away without us."""
+        while not _has_ended(proc, 0.2):
+            window = self._window
+            if self._proc is not proc:
+                return
+            if not _user32.IsWindow(window):  # its program can live on for seconds
+                break
+            if self.is_showing and _user32.IsIconic(window):  # Win+D: someone wants the desktop
+                self.vanish()
+                self.on_gone(True)
+        with self._news:
+            if self._proc is not proc:
+                return  # stop() did it
+            was_showing, self.is_showing = self.is_showing, False
+            self._proc = self._window = self._orders = None
+            self._ending[self._folder] = proc
+            self._news.notify_all()
+        log.info("The ring's window is gone")
+        proc.kill()
+        self.on_gone(was_showing)
 
     def _find_window(self):
         def visit(hwnd, _):
@@ -162,13 +208,15 @@ class Page:
         return self._window
 
     def stop(self):
-        proc, self._proc = self._proc, None
-        server, self._server = self._server, None
-        self._window = self._orders = None
-        self.is_showing = False
-        if proc and proc.poll() is None:
+        with self._news:
+            proc, self._proc = self._proc, None
+            server, self._server = self._server, None
+            self._window = self._orders = None
+            self.is_showing = False
+            self._news.notify_all()
+        if proc:
+            self._ending[self._folder] = proc
             proc.kill()
-            proc.wait()
         if server:
             server.shutdown()
             server.server_close()
@@ -196,10 +244,12 @@ class Page:
     def cover(self, screen):
         """Go above everything else on a screen, but see-through: the page only draws while its
         window is shown, and the first time takes it a moment."""
-        self.is_showing = True
         self._see_through(0)
+        if _user32.IsIconic(self._window):  # SetWindowPos leaves a minimised window as it is
+            _user32.ShowWindow(self._window, SW_SHOWNOACTIVATE)
         _user32.SetWindowPos(self._window, HWND_TOPMOST, screen.x, screen.y, screen.width, screen.height,
                              SWP_SHOWWINDOW | SWP_NOACTIVATE)
+        self.is_showing = True
 
     def appear(self, seconds=0.0):
         """Become visible, after cover()."""

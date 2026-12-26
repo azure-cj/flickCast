@@ -43,7 +43,7 @@ body.mouse { cursor: default }
 .face img.view { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 0 }
 .face img.view.whole { object-fit: contain; object-position: 50% 50% }
 .face img.icon { width: 84px; height: 84px }
-.face p { margin: 0; max-width: 80%; font-size: 22px; color: #A9C3CB; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.face p { unicode-bidi: plaintext; margin: 0; max-width: 80%; font-size: 22px; color: #A9C3CB; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 
 #lock { position: absolute; left: 0; top: 0; z-index: 60; pointer-events: none }
 #lock i { position: absolute; left: 0; top: 0; box-sizing: border-box; width: 32px; height: 32px; border: solid; border-width: 4px 0 0 4px; will-change: transform }
@@ -59,6 +59,7 @@ body.mouse { cursor: default }
 #time { font: 300 68px/1 Bahnschrift, 'Segoe UI', sans-serif; font-stretch: 87% }
 #date { margin-top: 8px; color: #A9C3CB }
 #playing { left: 288px; top: 36px; display: flex; align-items: center; gap: 16px; max-width: 420px }
+#playing[hidden] { display: none }
 #playing .quiet { font-size: 18px; line-height: 22px }
 #playing > div { min-width: 0 }
 #playing rect { transform-origin: 0 100%; animation: level .7s ease-in-out infinite alternate }
@@ -66,13 +67,13 @@ body.mouse { cursor: default }
 #playing g + g + g rect { animation-duration: .9s }
 #playing.rest rect { animation: none }
 @keyframes level { from { transform: scaleY(.3) } }
-#track { font: 500 24px/30px Bahnschrift, 'Segoe UI', sans-serif; font-stretch: 87%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+#track { unicode-bidi: plaintext; font: 500 24px/30px Bahnschrift, 'Segoe UI', sans-serif; font-stretch: 87%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 #power { right: 44px; top: 36px; margin: 0; display: grid; grid-template-columns: auto auto; gap: 4px 16px; line-height: 30px; text-align: right }
 #power dd { margin: 0; font-weight: 500; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 #power .phone { color: #FFC65A }
 
 #heading { position: absolute; left: 340px; right: 340px; top: 590px; height: 80px; z-index: 61; text-align: center }
-#titles div { will-change: transform, opacity; position: absolute; left: -160px; right: -160px; top: 0; font: 600 46px/50px Bahnschrift, 'Segoe UI', sans-serif; font-stretch: 87%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+#titles div { unicode-bidi: plaintext; will-change: transform, opacity; position: absolute; left: -160px; right: -160px; top: 0; font: 600 46px/50px Bahnschrift, 'Segoe UI', sans-serif; font-stretch: 87%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 #kind { position: absolute; left: -160px; right: -160px; top: 54px; line-height: 26px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 #kind.problem { color: #FFC65A; white-space: normal; top: 50px; font-size: 18px; line-height: 20px }
 #guide { position: absolute; left: 340px; right: 340px; top: 680px; z-index: 61; display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 18px; line-height: 24px; color: #A9C3CB }
