@@ -80,7 +80,7 @@ For a flick to the side, tip the top edge left or right, or turn your forearm so
 
 On the laptop itself, the arrow keys, Enter and Escape do the same, and so does a click on a card. Next to the cards the ring shows the time, both batteries, the Wi-Fi and what is playing. The long opening plays when the ring hasn't been open for half an hour. A flick skips it.
 
-A browser counts as one window, whatever tabs it has. The ring itself is drawn by Microsoft Edge, which waits out of sight so that the ring opens at once. The page it shows loads nothing from the internet.
+A browser counts as one window, whatever tabs it has. The ring itself is drawn by Microsoft Edge, which waits out of sight so that the ring opens at once. The page it shows loads nothing from the internet. Its lettering, [Saira](https://github.com/google/fonts/tree/main/ofl/saira), comes with flickCast under the [SIL Open Font License](laptop/page/OFL.txt).
 
 ### Showing the phone right away
 

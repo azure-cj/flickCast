@@ -27,7 +27,7 @@ log = logging.getLogger("flickcast.page")
 
 FOLDER = Path(__file__).resolve().parent / "page"
 FILES = {"": ("ring.html", "text/html; charset=utf-8"), "ring.css": ("ring.css", "text/css; charset=utf-8"),
-         "ring.js": ("ring.js", "text/javascript; charset=utf-8")}
+         "ring.js": ("ring.js", "text/javascript; charset=utf-8"), "saira.ttf": ("saira.ttf", "font/ttf")}
 WINDOW_CLASS = "Chrome_WidgetWin_1"
 EDGE_KEY = r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe"
 

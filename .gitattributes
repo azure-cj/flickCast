@@ -4,3 +4,4 @@ laptop/** text eol=lf
 tests/** text eol=lf
 android/** text eol=lf
 .github/** text eol=lf
+*.ttf binary

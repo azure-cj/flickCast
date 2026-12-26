@@ -638,6 +638,8 @@ class PageCase(unittest.TestCase):
         self.assertEqual(answers, [True] * 6)
 
         secret = self.page._server.url.split("/")[3]
+        for name, (file, _) in page.FILES.items():
+            self.assertEqual(self.get(f"/{secret}/{name}"), (200, (page.FOLDER / file).read_bytes()))
         self.page.keep("1", bmp())
         self.assertEqual(self.get(f"/{secret}/picture/1")[0], 200)
         self.assertEqual(self.get("/picture/1")[0], 404)

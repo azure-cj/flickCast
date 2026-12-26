@@ -1,17 +1,44 @@
 'use strict';
 // The ring of windows. The listener decides what happens and sends it here; this page only shows it,
 // and answers when a movement that the listener waits for is done.
+//
+// What it looks like: the screen is black, and one plane of light, always at the same angle, cuts
+// everything. The card in front is whole. All others are cut in two, and their halves have slipped
+// along the cut. With every step of the ring the plane runs over the screen the way the flick went.
 
 // Times on the opening's own clock, in ms: the opening screen, then the ring unfolds from UNFOLD to DONE.
 const UNFOLD = 2100, SHORT = UNFOLD - 260, DONE = UNFOLD + 1300;
-const ICE = '#A6DCEC', AMBER = '#FFC65A', WHITE = '#E5F1F4';
-const SIZES = { phone: [135, 300], close: [220, 220], window: [496, 279] };
-const COLORS = { phone: AMBER, close: WHITE, window: ICE };
-const FULL = { phone: 324, close: 220, window: 1280 };
+const ICE = '#9BE4FF', EMBER = '#FF3A0D', WHITE = '#FFFFFF', PANEL = '#14181A';
+// size: of the card in front. full: how wide it is when it fills the screen. reach: how far the ring
+// goes to the sides, because a narrow card in front lets its neighbours come closer.
+// cuts: how much of the edge is cut off [upper left, lower right], in front and aside.
+const KINDS = {
+  phone: { size: [162, 360], full: 324, reach: 500, color: EMBER, cuts: [[22, 22], [26, 26]] },
+  close: { size: [275, 275], full: 275, reach: 530, color: WHITE, cuts: [[42, 42], [42, 42]] },
+  window: { size: [630, 354], full: 1280, reach: 612, color: ICE, cuts: [[7, 34], [16, 58]] }, // its name is up there
+};
 const PLACES = 8; // Cards stand an eighth of a turn apart, however many there are.
+const SLANT = 0.22, LEAN = `skewX(${(-Math.atan(SLANT) * 180 / Math.PI).toFixed(3)}deg)`; // px to the right for every px up
+const MIDDLE = 299, FLOOR = 362, DEEP = 120; // the middle of the front card, and of the ring on the floor with half its height
+const TITLE = 132; // px, the letters of a name that fits
 
 const clamp = (x) => Math.max(0, Math.min(1, x)), mix = (a, b, t) => a + (b - a) * t;
 const soft = (t) => 1 - Math.pow(1 - clamp(t), 3), both = (t) => (t = clamp(t)) * t * (3 - 2 * t);
+const step = (x, by = 0.02) => (Math.round(x / by) * by).toFixed(3); // a change too small to see is not drawn
+const blend = (a, b, t) => `rgb(${[1, 3, 5].map((i) => Math.round(mix(parseInt(a.slice(i, i + 2), 16), parseInt(b.slice(i, i + 2), 16), t)))})`;
+const leaning = (x, y) => x + SLANT * (360 - y); // where the plane that stands at x half way up the screen is at height y
+const path = (points) => 'M' + points.map((p) => p.map((x) => x.toFixed(1)).join(' ')).join('L') + 'z';
+const polygon = (points) => `polygon(${points.map((p) => p.map((x) => x.toFixed(1) + 'px').join(' ')).join()})`;
+/** Stretches a .solid to a slanted strip from y1 to y2. x is its left edge at the height "middle". */
+const strip = (x, y1, y2, width, middle = 360) =>
+  `translate(${(x + SLANT * (middle - y1)).toFixed(1)}px,${y1.toFixed(1)}px) ${LEAN} scale(${(Math.max(0, width) / 100).toFixed(4)},${((y2 - y1) / 100).toFixed(4)})`;
+/** Hides a part on both sides, in %, along the plane of light. */
+const wipe = (hidden, height) => {
+  if (hidden < 0.05) return 'none';
+  const far = SLANT * (height / 2 + 30), corner = (at, by, y) => `calc(${at.toFixed(2)}% + ${by.toFixed(1)}px) ${y}px`;
+  return `polygon(${[corner(hidden, far, -30), corner(100 - hidden, far, -30), corner(100 - hidden, -far, height + 30), corner(hidden, -far, height + 30)]})`;
+};
+
 const $ = (id) => document.getElementById(id);
 const make = (tag, name = '') => Object.assign(document.createElement(tag), { className: name });
 
@@ -32,13 +59,14 @@ function put(element, values) {
 const FAINT = 0.002;
 const seen = (opacity) => ({ opacity: opacity.toFixed(3), visibility: opacity > 0.001 ? 'visible' : 'hidden' });
 
-let cards = []; // { id, kind, name, about, picture, icon, shape, place, frame, face, glow, shade, shine, sweep, ghosts }
+let cards = []; // { id, kind, name, about, picture, icon, shape, place, gap, halves, view, sign, loud, aside, wide }
 const wrap = (k) => ((k % cards.length) + cards.length) % cards.length;
 
 // mode: off, ring = choosing, item = one thing fills the screen
 let mode = 'off', at = 0, lead = 0, full = false, hurry = false, armed = false, waiting = false, warming = false;
 let frame = 0, last = 0, busy = false, problemTimer = 0, problem = '';
-let v = { beam: 1, wave: 1, ms: 0, pos: 0, speed: 0, flash: 0, zoom: 0 };
+let landed = 0, way = 0; // the card that the flash belongs to, and where the last flick went: -1 left, 1 right
+let v = { beam: 1, wave: 1, ms: 0, pos: 0, speed: 0, flash: 0, zoom: 0, kick: 1 };
 let promised = null; // [when, number]: tell the listener once "when" is true
 
 // ---- movement ----
@@ -61,7 +89,7 @@ function tick(now) {
     draw();
     keepPromise();
   } else if (now - painted > 28) paint(now); // the floor never stands still, but then it needs fewer pictures
-  frame = busy || mode !== 'off' && floor.there > 0 ? requestAnimationFrame(tick) : 0;
+  frame = busy || mode !== 'off' && floor.seen > 0 ? requestAnimationFrame(tick) : 0;
 }
 
 function move(dt) {
@@ -81,10 +109,11 @@ function move(dt) {
   if (!turning) { v.pos = to; v.speed = 0; if (at === to) show(cards[wrap(at)]); }
   if (armed && away < 0.05) { armed = false; v.flash = 1; }
   go('flash', 0, 0.6);
+  go('kick', 1, 0.19);
   // A forward flick during a turn or the opening waits until its card has arrived.
   const wide = open && away < 0.06 && v.ms > UNFOLD + 650 ? 1 : 0;
   go('zoom', wide, wide ? 0.45 : 0.3);
-  busy = turning || to !== at || v.flash > 0 || v.zoom !== open || (off ? v.ms > SHORT : v.ms < DONE || v.wave < 1);
+  busy = turning || to !== at || v.flash > 0 || v.kick < 1 || v.zoom !== open || (off ? v.ms > SHORT : v.ms < DONE || v.wave < 1);
 }
 
 function promise(number, when) { promised = [when, number]; }
@@ -107,278 +136,436 @@ function apart(k, pos = v.pos) {
   return [d, n === PLACES ? 1 : clamp((Math.min(n / 2, 4.5) - Math.abs(d - half)) * 2.5)];
 }
 
-function spot(d, kind, out, chosen, zoom, swing) {
-  const flat = (d * 2 * Math.PI) / PLACES, a = flat + 0.2 * Math.sin(flat), back = (1 - Math.cos(a)) / 2;
-  const x = Math.sin(a) * 446 * out * (1 + zoom * 0.7), y = mix(-86, -230 * back, out) + (chosen ? 0 : zoom * 40);
-  const turn = (-Math.sin(a) * 30 - swing * 14) * out;
-  return [back, `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) scale(${mix(0.1, 1 - 0.55 * back, out).toFixed(4)}) perspective(1000px) rotateY(${turn.toFixed(2)}deg)`];
+/** Where a card is. All of them stand on the ring on the floor; the one in front hangs in the middle. */
+function spot(d, [w, h], out, spread, zoom = 0, swing = 0) {
+  const flat = (d * 2 * Math.PI) / PLACES, a = flat + 0.2 * Math.sin(flat), back = (1 - Math.cos(a)) / 2, side = Math.sin(a);
+  const near = Math.min(1, Math.abs(d)), aside = both(near), grown = mix(1, out, clamp(near * 8));
+  const scale = mix(0.1, (1 - 0.36 * aside) * (1 - 0.5 * back), grown);
+  // From the second neighbour on, a card stops at the edge of the screen.
+  const free = side * spread, held = mix(free, Math.sign(free) * Math.min(Math.abs(free), 632 - 0.365 * scale * w), clamp(Math.abs(d) - 1));
+  const foot = FLOOR + DEEP * Math.cos(a) - 12 - 52 * back * clamp(1 - Math.abs(side) * 1.7);
+  const x = held * out * (1 + zoom * 0.7), y = (foot - (scale * h) / 2 - MIDDLE) * aside * out + (d === 0 ? 0 : zoom * 40);
+  const turn = mix(Math.sign(d) * 86 * clamp((PLACES / 2 - Math.abs(d)) * 4), side * 36 - swing * 14, grown);
+  return { back, side, near, scale, x: 640 + x, place: `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) scale(${scale.toFixed(4)}) perspective(1150px) rotateY(${turn.toFixed(2)}deg)` };
 }
 
-const words = [], corners = [...document.querySelectorAll('#lock i')];
+/** The cut edges of the front card, as planes: how far each is from its middle, half its height, and the cuts. */
+function edges({ size: [w, h], full: wide, cuts }, zoom = 0) {
+  const tall = mix(h, 720, zoom) / 2, bites = cuts[0].map((c) => mix(c, 0, zoom) + 4 * zoom * (1 - zoom) * Math.max(0, 2 * tall * SLANT - c));
+  return [bites.map((c) => mix(w, wide, zoom) / 2 - c + SLANT * tall), tall, bites];
+}
+
+const copy = (id) => document.importNode($(id).content, true).firstElementChild;
+$('veil').append(copy('cross'));
+const planes = [...$('planes').children], veils = [...$('veil').children], jaws = [0, 1].map(() => make('div', 'solid'));
+const words = [0, 1].map(() => {
+  const word = make('div', 'word'), parts = { word, ink: make('div', 'ink'), line: make('div', 'line'), about: make('span', 'about'), act: make('span', 'act') };
+  parts.line.append(parts.about, parts.act);
+  word.append(parts.ink, parts.line);
+  $('heading').append(word);
+  return parts;
+});
+let beyond = 6; // how far the screen goes on above and below the stage
 
 function draw() {
   if (!cards.length) return;
   const n = cards.length, ms = v.ms, part = (from, to) => soft((ms - from) / (to - from)), late = (from, to) => part(UNFOLD + from, UNFOLD + to);
-  const zoom = both(v.zoom), calm = clamp(1 - v.zoom * 2.6), front = wrap(Math.round(v.pos)), first = wrap(lead);
-  const card = cards[front], phone = card.kind === 'phone', tone = COLORS[card.kind];
-  const nearness = clamp(1 - Math.abs(v.pos - Math.round(v.pos)) * 2.6);
-  const rush = clamp(Math.abs(v.speed) / 4.2) * late(300, 700), way = Math.sign(v.speed), flash = v.flash * v.flash;
-  const swing = Math.max(-1, Math.min(1, v.speed / 6));
+  const zoom = both(v.zoom), calm = clamp(1 - v.zoom * 2.6), low = Math.floor(v.pos), between = v.pos - low, off = Math.abs(v.pos - Math.round(v.pos));
+  const front = wrap(Math.round(v.pos)), goal = wrap(at), first = wrap(lead), card = cards[front], kind = KINDS[card.kind], phone = card.kind === 'phone';
+  const nearness = clamp(1 - off * 2.6), flash = v.flash * v.flash, swing = Math.max(-1, Math.min(1, v.speed / 6)), start = late(300, 700);
+  const spread = mix(KINDS[cards[wrap(low)].kind].reach, KINDS[cards[wrap(low + 1)].kind].reach, between);
+
+  // The plane of light on its way over the screen. It fades where it leaves, and many flicks at once must not flicker.
+  const sweeping = between > 0.04 && between < 0.96 && (armed || v.flash === 0 || Math.abs(at - v.pos) > 0.15), sweep = 1400 - (1520 * (between - 0.06)) / 0.88;
+  const damp = sweeping ? clamp(1.7 - Math.abs(v.speed) / 9) : 0, leave = clamp(((v.speed < 0 ? between : 1 - between) - 0.05) * 9) * clamp(Math.abs(v.speed) / 1.2);
+  put($('sweep'), { transform: `translateX(${sweep.toFixed(1)}px) ${LEAN} scaleX(${Math.sign(v.speed) || 1})`, ...seen(sweeping ? start * calm * leave * mix(0.4, 1, damp) : warming ? FAINT : 0) });
+
+  // Arriving: the halves slam together, the seam flashes, and from there two planes run out,
+  // light the picture up, and stay behind as its cut edges.
+  if (!armed) landed = goal;
+  const slam = (k) => (armed && k === goal ? 0 : k === landed ? clamp((1 - v.flash) / 0.2) : 1);
+  const landing = (k) => (v.zoom > 0 ? 1 : armed && k === goal ? 0 : k === landed ? both((0.82 - v.flash) / 0.3) : 1);
+  const knock = v.flash > 0 && v.flash < 0.8 ? Math.pow(v.flash / 0.8, 5) * Math.cos((1 - v.flash / 0.8) * 22) : 0;
+  const [sides, tall, bites] = edges(kind, zoom), rest = edges(kind)[0];
+  // The first card comes out of the block of light, if there is one.
+  const block = full && v.wave > 0 && ms < UNFOLD + 900 ? clamp(1 - Math.abs(v.pos - lead) * 6) : 0;
+  let veil = 0, veiled = false;
 
   cards.forEach((c, k) => {
     let order = wrap(k - first);
     if (order > n / 2) order = n - order;
     order = Math.min(order, 4);
-    const chosen = k === front, out = late(130 + order * 85, 700 + order * 85), [d, shown] = apart(k);
-    const [back, place] = spot(d, c.kind, out, chosen, zoom, swing), lit = chosen ? nearness : 0;
-    put(c.place, { transform: place, 'z-index': 50 - Math.round(back * 40), ...seen(clamp(out * 1.6) * shown * (chosen ? (v.zoom > 0 ? 0 : 1) : 1 - zoom)) });
-    c.place.classList.toggle('floating', chosen && mode === 'ring' && v.zoom === 0 && v.speed === 0 && ms === DONE);
-    put(c.shade, { opacity: Math.max(back * 0.74, Math.min(1, Math.abs(d)) * 0.46).toFixed(3) });
-    put(c.shine, { display: chosen && v.flash > 0 ? 'block' : 'none' });
-    if (chosen) put(c.sweep, { transform: `translateX(${(100 - v.flash * 200).toFixed(1)}%)` });
-    put(c.glow, seen(chosen ? clamp(lit * 0.5 + flash * 0.5) : warming ? FAINT : 0));
-    // While the ring turns, each window near the front leaves two empty frames behind.
-    c.ghosts.forEach((ghost, i) => {
-      const behind = i + 1, [far, there] = apart(k, v.pos - way * behind * 0.13 * Math.max(0.5, rush));
-      const [b, where] = spot(far, c.kind, 1, false, zoom, swing), on = rush < 0.06 ? 0 : rush * there * (0.62 - behind * 0.2) * clamp(1.1 - b * 1.5);
-      put(ghost, on > 0.001 || warming ? { transform: where, 'z-index': 49 - Math.round(b * 40), ...seen(Math.max(on, warming ? FAINT : 0)) } : seen(0));
+    const { size } = KINDS[c.kind], close = c.kind === 'close', chosen = k === front, out = late(130 + order * 85, 700 + order * 85), [d, there] = apart(k), far = Math.abs(d);
+    const is = spot(d, size, out, spread, zoom, swing), rising = chosen && start < 1, loose = k === goal && (armed || v.flash > 0) ? 1 : clamp(far * 8);
+    const comes = clamp(out * 1.6), fade = there * (!chosen ? comes * clamp(1 - v.zoom * 1.5) : v.zoom > 0 ? 0 : start === 0 ? comes * loose : mix(1, comes, loose));
+    put(c.place, { transform: is.place, 'z-index': 50 - Math.round(is.back * 40), visibility: fade > 0.004 ? 'visible' : 'hidden' });
+    if (fade <= 0.004) return;
+    const aside = is.near >= 0.5;
+    if (c.aside !== aside) { c.aside = aside; dress(c); }
+    const open = chosen ? start * clamp(1 - (far - 0.04) * 8) * landing(k) : 0;
+    const hit = damp * Math.exp(-Math.pow((is.x - sweep) / 150, 2)), glare = Math.max(hit, chosen ? flash : 0);
+    // The halves slip along the cut, and a little apart.
+    const slip = Math.max(both(is.near / 0.5) * 30, far < 0.9 ? (1 - slam(k) * slam(k)) * 32 : 0) + hit * 34, long = slip / Math.hypot(1, SLANT);
+    const gap = 0.56 * long * (1 + SLANT * SLANT), through = rising && loose < 0.3; // then the block of light shows behind it
+    put(c.gap, { transform: strip((size[0] - gap) / 2, 0, size[1], gap, size[1] / 2), visibility: gap > 0.4 && !through ? 'inherit' : 'hidden' });
+    c.halves.forEach((half, i) => {
+      const to = i ? 1 : -1, facing = to * is.side < 0; // the half that looks at the front card is lit
+      const behind = (Math.sign(v.speed) || 1) * (is.x + (to * is.scale * size[0]) / 4 - sweep), swept = damp * leave * clamp((behind + 50) / 60) * clamp(1.4 - (Math.max(0, behind) / 440) * 1.4);
+      const inner = mix(0.76, 0.18, is.back) * c.loud, outer = mix(0.32, 0.08, is.back) * c.loud;
+      const base = mix(0.72, mix((inner + outer) / 2, facing ? inner : outer, clamp(Math.abs(is.side) * 2.2)), Math.min(1, is.near * 2.2)) * (close ? 0.2 : 1);
+      const lit = Math.max(base, swept) * (1 - open * 0.4) * (rising ? loose : 1);
+      if (open > 0) veil = 1 - lit;
+      const x = to * long * (SLANT + 0.28), y = to * long * (0.28 * SLANT - 1);
+      put(half.box, { transform: `translate(${step(x, 0.5)}px,${step(y, 0.5)}px)` });
+      put(half.back, { visibility: through ? 'hidden' : 'inherit' });
+      put(half.view, { opacity: step(open > 0 ? fade : lit * fade) });
+      if (half.cross) put(half.cross, { opacity: open > 0 ? '0' : step(0.9 * mix(1, 0.5, is.back) * fade, 0.04) });
+      const shine = Math.max(glare, (facing ? 1 : 0.5) * (1 - is.back * 0.55)) * clamp((1 - open) * 1.6) * (rising ? loose : 1) * fade;
+      put(half.edge, { opacity: step(shine, 0.04), 'background-color': blend(KINDS[c.kind].color, WHITE, Math.round(glare * 12) / 12) });
     });
+    if (chosen) {
+      // What the planes have not reached yet is still dark, or still a part of the block.
+      const hidden = open > 0 && open < 1;
+      veiled = hidden;
+      if (hidden) {
+        const look = { opacity: step(veil), background: through && block > 0 ? EMBER : '#000' };
+        // A little larger than the card, or its edges would show.
+        const [w, h] = size, over = (from, to) => strip(w / 2 + 1 + from, 0, h + 2, to - from, h / 2 + 1);
+        put($('veil'), { transform: is.place, left: `${640 - w / 2 - 1}px`, top: `${MIDDLE - h / 2 - 1}px`, width: `${w + 2}px`, height: `${h + 2}px` });
+        put(veils[0], { ...look, transform: over(-rest[0] - 2, -rest[0] * open) });
+        put(veils[1], { ...look, transform: over(rest[1] * open, rest[1] + 2) });
+        put(veils[2], { opacity: close ? step(0.9 * (1 - open), 0.04) : '0' });
+      }
+    }
   });
+  put($('veil'), { visibility: veiled ? 'visible' : 'hidden' });
+  put($('camera'), { transform: `translateX(${(way * knock * 14).toFixed(1)}px) scale(${(1 + flash * 0.014 - Math.sin(v.kick * Math.PI) * 0.045).toFixed(4)})` });
 
-  // The rings stand upright round the logo, then tip over and become the floor of the carousel.
-  const born = full ? part(420, 1100) : part(SHORT - 200, UNFOLD), tip = late(0, 700), R = mix(mix(50, 168, born), 604, tip), tilt = mix(1, 0.298, tip);
-  put($('camera'), { color: tone, transform: `scale(${(1 - rush * 0.055 + flash * 0.012).toFixed(4)}) rotate(${(swing * 1.7).toFixed(3)}deg)` });
+  // The two planes that hold the front card. They come as one line, cross the whole screen while they
+  // open, and draw back to its cuts. Just outside of them it is black, so that the card stands free.
+  const middle = mix(MIDDLE, 360, zoom), x = spot(apart(front)[0], kind.size, 1, spread).x + SLANT * (middle - 360), opened = start * clamp(1 - (off - 0.04) * 8) * landing(front);
+  const left = x - sides[0] * opened, right = x + sides[1] * opened, wide = 3 + flash * 3, top = -beyond, bottom = 720 + beyond;
+  const whole = Math.max(clamp((v.flash - 0.3) / 0.3), ms < DONE ? 1 - late(620, 950) : 0, clamp(v.zoom * 8));
+  const strong = (start > 0 ? 1 : 0) * (v.flash > 0.5 && front === landed ? 1 : clamp(opened * 6)) * clamp((1 - v.zoom) * 6) * (card.kind === 'close' && ms === DONE ? clamp(v.flash * 5) : 1);
+  const glow = { ...seen(strong), background: blend(kind.color, WHITE, Math.round(flash * 12) / 12) };
+  put(planes[0], { ...glow, transform: strip(left - wide / 2, mix(middle - tall, top, whole), mix(middle - tall + bites[0] / SLANT, bottom, whole), wide) });
+  put(planes[1], { ...glow, transform: strip(right - wide / 2, mix(middle + tall - bites[1] / SLANT, top, whole), mix(middle + tall, bottom, whole), wide) });
+  put($('planes'), { 'z-index': v.zoom > 0 ? 70 : 60 }); // under the words while the ring shows
+  $('planes').classList.toggle('burn', !busy && mode === 'ring');
+  const free = opened > 0 && zoom < 1;
+  put($('moat'), { visibility: free ? 'visible' : 'hidden', ...(free && { transform: strip(left - 16, middle - tall - 6, Math.min(middle + tall + 4, FLOOR + DEEP - 5), right - left + 32) }) });
 
-  // The light under the chosen card, and the brackets that close around it.
-  const low = Math.floor(v.pos), between = v.pos - low, s1 = SIZES[cards[wrap(low)].kind], s2 = SIZES[cards[wrap(low + 1)].kind];
-  const lock = nearness * late(850, 1250), loose = (1 - lock) * 34 - flash * 8;
-  const w = mix(s1[0], s2[0], between) / 2 + 26 + loose, h = mix(s1[1], s2[1], between) / 2 + 14 + loose;
-  corners.forEach((corner, i) => {
-    const right = i % 2, below = i > 1, x = right ? 640 + w - 32 : 640 - w, y = below ? 416 + h - 32 : 416 - h;
-    put(corner, { transform: `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) scale(${right ? -1 : 1},${below ? -1 : 1})`, ...seen(lock * calm) });
-  });
-  Object.assign(floor, {
-    R, tilt, there: born * (1 - zoom * (phone ? 0.6 : 1)), rush, flash, tone, spin: Math.min(ms, UNFOLD) * 0.16, turned: v.pos,
-    first: full ? part(500, UNFOLD - 150) : 1, dust: tip, y: mix(330, 404, tip), scale: 1 + zoom * 0.35, shrink: v.flash,
-    w, h, pool: lock * calm * (0.55 + flash * 0.45), cone: lock * calm * (0.34 + flash * 0.5), beam: v.beam, wave: v.wave,
-  });
+  Object.assign(floor, { seen: late(200, 900) * (1 - zoom), rx: spread * 0.98, y: FLOOR - 9 * clamp((spread - 530) / 82), opened, sweep: sweeping ? sweep : null, tone: glow.background });
   paint(last);
-
-  // The opening screen.
-  const boot = full ? 1 - late(-60, 260) : 0;
-  put($('boot'), seen(ms > 300 ? boot : 0));
-  if (full && boot > 0) {
-    put($('mark'), { transform: `scale(${mix(1, 1.5, late(-60, 260)).toFixed(3)})` });
-    put($('markPhone'), { '@stroke-dasharray': `${part(500, 1050).toFixed(4)} 2` });
-    put($('markNear'), { opacity: part(950, 1150).toFixed(3) });
-    put($('markFar'), { opacity: part(1080, 1280).toFixed(3) });
-    put($('name'), { opacity: part(800, 1250).toFixed(3), 'letter-spacing': `${mix(26, 1, part(800, 1450)).toFixed(2)}px` });
-    put($('hello'), { opacity: part(1150, 1500).toFixed(3) });
-  }
+  begin(ms, part, late, start, block);
 
   // The words.
-  const info = late(800, 1250) * calm, side = phone ? late(800, 1250) : info;
-  words.forEach((word, i) => {
-    const place = low - 1 + i, far = place - v.pos, about = cards[wrap(place)];
-    put(word, { text: about.name, color: COLORS[about.kind], transform: `translateX(${(far * 300).toFixed(1)}px) scale(${(1 - Math.min(1, Math.abs(far)) * 0.4).toFixed(3)})`, ...seen(clamp(1 - Math.abs(far) * 1.25)) });
-  });
-  put($('kind'), { text: problem || (card.kind === 'close' ? 'Flick forward to put everything away.' : `${card.about}. Flick forward to open.`), ...seen(nearness) });
-  $('kind').classList.toggle('problem', !!problem);
-  put($('heading'), seen(late(850, 1250) * calm));
+  const info = late(800, 1250) * calm, side = phone ? late(800, 1250) : info, name = late(750, 1200);
+  put($('heading'), { opacity: calm.toFixed(3), visibility: name > 0 && calm > 0 ? 'visible' : 'hidden', 'clip-path': wipe(50 - 50 * name, 180) });
+  // The plane rewrites the name: on one side of it stands the old one, on the other the new one,
+  // and both slip along the cut like the halves of a window.
+  const cut = [leaning(sweep, 486), leaning(sweep, 666)];
+  for (const place of sweeping ? [low, low + 1] : [Math.round(v.pos), Math.round(v.pos) + 1]) {
+    const word = words[((place % 2) + 2) % 2], c = cards[wrap(place)], shows = sweeping || place === Math.round(v.pos), old = place === low, wrong = shows && !sweeping && problem;
+    if (!shows && !warming) { put(word.word, seen(0)); continue; }
+    const by = sweeping ? 22 * (old ? -both(between * 1.6) : both((1 - between) * 1.6)) : 0, tone = KINDS[c.kind].color;
+    put(word.word, { ...seen(shows ? 1 : FAINT), '@aria-hidden': !shows, 'clip-path': !sweeping ? 'none' : old ? polygon([[-200, 0], [cut[0], 0], [cut[1], 180], [-200, 180]]) : polygon([[cut[0], 0], [1480, 0], [1480, 180], [cut[1], 180]]) });
+    put(word.ink, { text: c.name, 'font-size': `${c.wide > 1200 ? Math.max(72, Math.floor((TITLE * 1200) / c.wide)) : TITLE}px`, transform: `translate(${(by * SLANT).toFixed(1)}px,${(-by).toFixed(1)}px)`, color: wrap(place) === front ? glow.background : tone });
+    put(word.line, { opacity: sweeping ? nearness.toFixed(3) : 1 });
+    put(word.about, { text: wrong || (c.about ? `${c.about}.` : '') });
+    put(word.act, { text: c.kind === 'close' ? 'Flick forward to put everything away.' : 'Flick forward to open.', 'background-color': tone });
+    word.word.classList.toggle('problem', !!wrong);
+  }
   put($('guide'), seen(info));
-  put($('clock'), { transform: `translateX(${((1 - side) * -40).toFixed(1)}px)`, ...seen(side) });
-  put($('power'), { transform: `translateX(${((1 - side) * 40).toFixed(1)}px)`, ...seen(side) });
-  put($('playing'), seen(info)); // the phone's picture needs that place
-  $('playing').classList.toggle('rest', info === 0);
+  const down = `translateY(${((1 - side) * -40).toFixed(1)}px)`;
+  put($('clock'), { transform: down, ...seen(side) });
+  put($('power'), { transform: down, ...seen(side) });
+  $('playing').classList.toggle('rest', side === 0);
 
-  // One thing on its way to the full screen.
+  // One thing on its way to the full screen. Two black strips next to the planes cut its corners off.
   // It is there as soon as the card is, or its large picture would make the first moment stutter.
   if (v.zoom > 0) show(card);
-  put($('open'), { background: `rgba(0,0,0,${phone ? 0 : zoom.toFixed(3)})`, ...seen(v.zoom > 0 ? 1 : opened === card && v.speed === 0 ? FAINT : 0) });
-  if (opened === card) {
-    const wide = FULL[card.kind], grow = mix(SIZES[card.kind][0] / wide, 1, zoom);
-    put($('opened'), {
-      width: `${wide}px`, 'border-color': tone, 'border-width': `${(mix(2, 0, zoom) / grow).toFixed(2)}px`,
-      'border-radius': `${(mix(phone ? 16 : 8, 0, zoom) / grow).toFixed(1)}px`, transform: `translateY(${mix(56, 0, zoom).toFixed(1)}px) scale(${grow.toFixed(4)})`,
+  put($('open'), { background: `rgba(0,0,0,${phone ? 0 : zoom.toFixed(3)})`, ...seen(v.zoom > 0 ? 1 : shown === card && v.speed === 0 ? FAINT : 0) });
+  if (shown === card) {
+    put($('opened'), { left: `${640 - kind.full / 2}px`, width: `${kind.full}px`, transform: `translateY(${mix(MIDDLE - 360, 0, zoom).toFixed(1)}px) scale(${mix(kind.size[0] / kind.full, 1, zoom).toFixed(4)})` });
+    const grown = mix(kind.size[0] / kind.full, 1, zoom);
+    jaws.forEach((jaw, i) => {
+      const width = bites[i] + 16, from = (i ? right : left - width) + SLANT * (360 - middle) - 640; // where it is on the stage
+      put(jaw, { visibility: zoom < 1 ? 'inherit' : 'hidden', transform: strip(kind.full / 2 + from / grown, -1, 721, width / grown) });
     });
   }
   put($('wait'), seen(waiting && v.zoom === 1 ? 1 : 0));
 }
 
-// ---- the floor: rings, the light under the front card, and the beam from the phone ----
+/** The opening: a line cuts the black from below, the cut opens to a block of light, and the block becomes the first card. */
+function begin(ms, part, late, start, block) {
+  const strike = v.beam > 0 && (v.beam < 1 || start === 0 && v.wave < 0.2) && !(full && v.wave > 0), bottom = 720 + beyond;
+  put($('beam'), { visibility: strike ? 'visible' : 'hidden' });
+  if (strike) {
+    const tip = mix(bottom, -beyond - 8, Math.pow(v.beam, 1.4)), ray = (y, wide) => path([[leaning(640, tip), tip], [leaning(640, y) + wide, y], [leaning(640, y) - wide, y]]);
+    put($('beam').children[0], { '@d': ray(bottom, 5) });
+    put($('beam').children[1], { '@d': ray(tip + 230, 2.4) });
+  }
+  const boot = full ? 1 - late(-60, 200) : 0, words = seen(boot > 0.03 && ms > 300 ? 1 : warming || boot > 0.03 ? FAINT : 0);
+  put($('block'), seen(block || (warming ? FAINT : 0)));
+  put($('outside'), words);
+  put($('inside'), words);
+  if (block) openBlock(ms);
+  else if (!warming) put($('inside'), { 'clip-path': 'inset(50%)' }); // or its words would show before the light is there
+  if (boot === 0) return;
+  put($('mark'), { opacity: boot.toFixed(3) });
+  put($('markPhone'), { '@stroke-dasharray': `${part(500, 1050).toFixed(4)} 2` });
+  put($('markNear'), { opacity: part(950, 1150).toFixed(3) });
+  put($('markFar'), { opacity: part(1080, 1280).toFixed(3) });
+  const uncover = (from, to, height) => ({ 'clip-path': wipe(50 * (1 - part(from, to) * boot), height) });
+  document.querySelectorAll('.name').forEach((name) => put(name, uncover(780, 1250, 340)));
+  document.querySelectorAll('.hello').forEach((hello) => put(hello, uncover(1150, 1550, 32)));
+}
 
-const canvas = $('floor').getContext('2d'), floor = { there: 0 };
-let painted = 0, sharp = 1;
+/** The block of light: first a cut that opens over the whole screen, then the shape of the first card. */
+function openBlock(ms) {
+  const bottom = 720 + beyond, { size: [w, h], cuts } = KINDS[cards[wrap(lead)].kind], corner = outline(w, h, cuts[0]), wide = 4 + 206 * soft(v.wave * 1.7), shut = both((ms - UNFOLD) / 330);
+  const points = [[-1, -beyond], [1, -beyond], [1, 540], [1, bottom], [-1, bottom], [-1, 180]].map(([to, y], i) =>
+    [mix(leaning(640 + to * wide, y), 640 + corner[i][0] - w / 2, shut), mix(y, MIDDLE + corner[i][1] - h / 2, shut)]);
+  put($('block').children[0], { '@d': path(points) });
+  put($('inside'), { 'clip-path': polygon(points) });
+}
+
+// ---- the ring on the floor: one thin line, that exists where light falls on it ----
+
+const canvas = $('floor').getContext('2d'), floor = { seen: 0 };
+let painted = 0, sharp = 0;
 
 function paint(now) {
   painted = now;
-  const f = floor, c = canvas;
+  const { seen: on, rx, y, opened, sweep, tone } = floor, c = canvas;
   c.setTransform(1, 0, 0, 1, 0, 0);
   c.clearRect(0, 0, c.canvas.width, c.canvas.height);
-  if (f.R === undefined) return;
-  const stage = () => c.setTransform(sharp, 0, 0, sharp, 80 * sharp, 45 * sharp);
-  stage();
-  c.translate(640, f.y);
-  c.scale(f.scale, f.scale);
-  // The length of a dash is part of the way around, or of "length" if that is given.
-  const ring = (k, width, dash, offset, opacity, { length = 0, color = ICE, cap = 'butt' } = {}) => {
-    const on = clamp(opacity * f.there), a = f.R * k, b = a * f.tilt;
-    if (on < 0.004) return;
-    const unit = length ? Math.PI * (3 * (a + b) - Math.sqrt((3 * a + b) * (a + 3 * b))) / length : 1;
-    c.globalAlpha = on;
-    c.strokeStyle = color;
-    c.lineWidth = width;
-    c.lineCap = cap;
-    c.setLineDash(dash.map((part) => part * unit));
-    c.lineDashOffset = offset * unit;
-    c.beginPath();
-    c.ellipse(0, 0, a, b, 0, 0, 2 * Math.PI);
-    c.stroke();
-  };
-  const { rush, flash, spin, turned } = f, by = turned * 331, tail = 60 + rush * 420;
-  ring(1, 1.5, f.first < 1 ? [f.first, 2] : [], 0, 0.55, { length: 1 });
-  ring(0.985, 14, [104, 40], by * 1.5 - spin * 2, 0.1 + rush * 0.1);
-  ring(0.985, 4, [104, 40], by * 1.5 - spin * 2, 0.5 + rush * 0.4);
-  ring(0.935, 13, [2, 12], -by - spin * 3, 0.38 + rush * 0.4);
-  ring(0.885, 3, [240, 60, 34, 60], -by + spin * 4, 0.6 + rush * 0.4);
-  ring(0.885, 5, [26, 974], -now / 7 % 1000, 0.9, { length: 1000, color: WHITE, cap: 'round' });
-  ring(1.075, 5, [0.1, 58], -now / 69 % 58.1, 0.55 * f.dust, { cap: 'round' });
-  ring(0.5, 8, [1.5, 9], by * 1.2, 0.3);
-  ring(0.47, 1.5, [], 0, 0.4);
-  ring(1.02, 8, [tail, 5000], -turned * 960, rush, { color: WHITE, cap: 'round' });
-  ring(0.8, 6, [tail * 0.8, 5000], -turned * 820 - 500, rush * 0.9, { cap: 'round' });
-  ring(0.62, 5, [tail * 0.5, 5000], -turned * 700 - 900, rush * 0.8, { color: AMBER, cap: 'round' });
-  ring(mix(1.1, 0.3, f.shrink), 2 + flash * 10, [], 0, flash * 0.9, { color: f.tone });
-
-  stage();
+  if (!on) return;
+  c.setTransform(sharp, 0, 0, sharp, 620 * sharp, (y - 226) * sharp);
+  const point = (degrees) => { const a = (degrees * Math.PI) / 180; return [rx * Math.sin(a), DEEP * Math.cos(a)]; };
+  const hit = sweep === null ? 0 : (Math.asin(Math.max(-1, Math.min(1, (sweep - 640) / rx))) * 180) / Math.PI, lines = Array.from({ length: 7 }, () => new Path2D());
+  for (let d = -88; d < 88; d += 4) { // from the left end of the ring along its front to the right one
+    const lit = Math.max(Math.exp(-(d * d) / 1500) * Math.max(0.25, opened), sweep === null ? 0 : Math.exp(-((d - hit) * (d - hit)) / 420));
+    const line = lines[Math.round(lit * clamp((86 - Math.abs(d + 2)) / 24) * 6)];
+    line.moveTo(...point(d));
+    line.lineTo(...point(d + 4));
+  }
+  Object.assign(c, { strokeStyle: tone, lineWidth: 2.5 });
   c.setLineDash([]);
-  const light = (gradient, strength) => {
-    gradient.addColorStop(0, f.tone + strength);
-    gradient.addColorStop(1, f.tone + '00');
-    c.fillStyle = gradient;
-  };
-  if (f.cone > 0.004) {
-    const top = 416 - f.h - 56;
-    c.globalAlpha = clamp(f.cone);
-    light(c.createLinearGradient(0, 572, 0, top), 'B3');
-    c.beginPath();
-    c.moveTo(640 - f.w * 0.34, 572);
-    c.lineTo(640 - f.w - 34, top);
-    c.lineTo(640 + f.w + 34, top);
-    c.lineTo(640 + f.w * 0.34, 572);
-    c.fill();
-  }
-  if (f.beam > 0 && f.beam < 1) {
-    // It comes up from the bottom of the screen, where the phone is, and ends where the logo appears.
-    const head = mix(-0.34, 1, soft(f.beam)), y = (part) => 720 - 390 * clamp(part);
-    for (const [width, color, strength] of [[16, AMBER, 0.4], [6, '#FFF3D6', 1]]) {
-      Object.assign(c, { globalAlpha: strength, strokeStyle: color, lineWidth: width, lineCap: 'round' });
-      c.beginPath();
-      c.moveTo(640, y(head));
-      c.lineTo(640, y(head + 0.34));
-      c.stroke();
-    }
-  }
-  if (f.wave > 0 && f.wave < 1) {
-    Object.assign(c, { globalAlpha: (1 - f.wave) * 0.9, strokeStyle: AMBER, lineWidth: mix(12, 2, f.wave) });
-    c.beginPath();
-    c.arc(640, 330, 20 + 760 * soft(f.wave), 0, 2 * Math.PI);
-    c.stroke();
-  }
-  if (f.pool > 0.004) {
-    c.globalAlpha = clamp(f.pool);
-    c.translate(640, 566);
-    c.scale(f.w * 1.25, 34);
-    light(c.createRadialGradient(0, 0, 0, 0, 0, 1), 'D9');
-    c.fillRect(-1, -1, 2, 2);
-  }
+  lines.forEach((line, i) => { if (i) { c.globalAlpha = (i / 6) * on; c.stroke(line); } });
+  // A glint runs around it all the time.
+  const unit = Math.PI * (3 * (rx + DEEP) - Math.sqrt((3 * rx + DEEP) * (rx + 3 * DEEP))) / 1000;
+  Object.assign(c, { globalAlpha: on * 0.7, strokeStyle: WHITE, lineWidth: 2, lineDashOffset: -(235 + (now / 6) % 1000) * unit });
+  c.setLineDash([30 * unit, 970 * unit]);
+  c.beginPath();
+  c.ellipse(0, 0, rx, DEEP, 0, 0, 2 * Math.PI);
+  c.stroke();
 }
 
 // ---- the cards ----
 
-const loading = new Set();
+const loading = new Set(), later = (work) => { loading.add(work); work.finally(() => loading.delete(work)); };
+const lines = (id) => [...$(id).content.querySelectorAll('path')].map((line) => new Path2D(line.getAttribute('d')));
+const [CROSS] = lines('cross'), SIGN = lines('sign');
 
-/** What is on a card: a picture of the window, or else its icon. */
-function face(card, large = false) {
-  const box = make('div', 'face');
-  if (card.icon) box.append(Object.assign(make('img', 'icon'), { src: card.icon, alt: '' }));
-  else if (card.kind !== 'window') box.append(...sign(card.kind));
-  if (card.kind === 'window') box.append(Object.assign(make('p'), { textContent: card.app || card.name }));
-  if (!card.picture) return box;
-  const [w, h] = card.shape, fits = card.kind === 'phone' ? h > w : w / h > 1.2 && w / h < 2.4;
-  let best = -1;
-  // First the icon, then the small picture, then the large one: whichever is there.
-  [card.picture, large && card.large].filter(Boolean).forEach((src, i) => {
-    const view = Object.assign(make('img', fits ? 'view' : 'view whole'), { src, alt: '' });
-    const ready = view.decode().then(() => { if (i > best) { best = i; box.replaceChildren(view); } }, () => {});
-    loading.add(ready);
-    ready.then(() => loading.delete(ready));
-  });
-  return box;
+const outline = (w, h, [a, b]) => [[a, 0], [w, 0], [w, h - b / SLANT], [w - b, h], [0, h], [0, a / SLANT]];
+/** The two halves of a card. The left one goes on under the right one, or the closed card would show a seam. */
+function halves(w, h, [a, b]) {
+  const top = w / 2 + SLANT * h / 2, low = w / 2 - SLANT * h / 2;
+  return [[[a, 0], [top + 1.5, 0], [low + 1.5, h], [0, h], [0, a / SLANT]], [[top, 0], [w, 0], [w, h - b / SLANT], [w - b, h], [low, h]]];
 }
 
-function sign(kind) {
-  const svg = kind === 'close'
-    ? '<svg width="216" height="216" viewBox="0 0 216 216" fill="none" stroke="#E5F1F4"><circle cx="108" cy="108" r="92" stroke="#6F909B" stroke-width="2" stroke-dasharray="3 9"/><path d="M78 78l60 60M138 78l-60 60" stroke-width="7" stroke-linecap="round"/></svg>'
-    : '<svg width="76" height="76" viewBox="0 0 54 54" fill="none" stroke="#E5F1F4" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path transform="rotate(-18 18 30)" d="M12 13h12a3 3 0 0 1 3 3v25a3 3 0 0 1-3 3H12a3 3 0 0 1-3-3V16a3 3 0 0 1 3-3z"/><path stroke="#FFC65A" d="M30 19a11 11 0 0 1 7 10"/><path stroke="#FFC65A" d="M33 10a20 20 0 0 1 13 18"/></svg>';
-  const box = make('div');
-  box.innerHTML = svg;
-  return [box.firstChild];
+/** How a picture is fitted: cut off at the bottom and the sides if it has nearly the right shape, or else shown whole. */
+const fills = (kind, [w, h]) => (kind === 'phone' ? h > w : w / h > 1.2 && w / h < 2.4);
+
+/** Draws what is on a card: a picture of the window, or else its icon. */
+function fill(c, card, w, h) {
+  const { view, sign, kind } = card;
+  c.fillStyle = kind === 'close' ? WHITE : kind === 'phone' && !view ? EMBER : PANEL;
+  c.fillRect(0, 0, w, h);
+  if (kind === 'close') {
+    c.fillStyle = '#000';
+    c.scale(1.25, 1.25);
+    c.fill(CROSS);
+  } else if (view) {
+    const wide = view.naturalWidth, high = view.naturalHeight, crop = fills(kind, card.shape || [wide, high]), k = (crop ? Math.max : Math.min)(w / wide, h / high);
+    // The listener made it as large as the card, so its dots have to meet those of the screen.
+    const dots = Math.min(2, sharp), snap = (x) => Math.round(x * dots) / dots, size = Math.abs(k * dots - 1) < 0.005 ? 1 / dots : k;
+    c.imageSmoothingQuality = 'high';
+    c.drawImage(view, snap((w - wide * size) / 2), crop ? 0 : snap((h - high * size) / 2), wide * size, high * size);
+  } else if (kind === 'phone') {
+    c.translate(w / 2 - 54, h / 2 - 54);
+    c.scale(2, 2);
+    c.lineWidth = 3.6;
+    SIGN.forEach((line, i) => {
+      c.save();
+      if (!i) { c.translate(18, 30); c.rotate(-Math.PI / 10); c.translate(-18, -30); }
+      c.strokeStyle = i ? WHITE : '#000';
+      c.stroke(line);
+      c.restore();
+    });
+  } else {
+    if (sign) c.drawImage(sign, w / 2 - 48, h / 2 - 72, 96, 96);
+    Object.assign(c, { font: "400 26px Saira, 'Segoe UI', sans-serif", fillStyle: WHITE, textAlign: 'center', textBaseline: 'middle' });
+    const text = [...(card.app || card.name)], cut = () => text.slice(0, end).join('') + (end < text.length ? '\u2026' : '');
+    let end = text.length;
+    while (end && c.measureText(cut()).width > w * 0.86) end--;
+    c.fillText(cut(), w / 2, h / 2 + (sign ? 55 : 0));
+  }
+}
+
+/** Cuts everything around a shape away. Drawing inside of it instead would leave a dark line along its edges. */
+function trim(c, shape) {
+  c.globalCompositeOperation = 'destination-in';
+  c.fill(shape);
+  c.globalCompositeOperation = 'source-over';
+}
+
+/** Draws the halves of a card. From then on they are only moved, and made brighter or darker, until the
+ * card comes to the front or leaves it: its cuts are others there. */
+function dress(card) {
+  const { size: [w, h], cuts, color } = KINDS[card.kind], dots = Math.min(2, sharp);
+  halves(w, h, cuts[card.aside ? 1 : 0]).forEach((points, i) => {
+    const half = card.halves[i], xs = points.map(([x]) => x), x1 = Math.floor((Math.min(...xs) - 2) * dots), x2 = Math.ceil((Math.max(...xs) + 2) * dots), y1 = Math.floor(-2 * dots), y2 = Math.ceil((h + 2) * dots);
+    const shape = new Path2D(path(points)), shadow = new Path2D(path(points.map(([x, y], n) => [i && (n === 0 || n === 4) ? x + 1.5 : x, y]))), on = (element, work) => {
+      Object.assign(element, { width: x2 - x1, height: y2 - y1 });
+      // Places and sizes in parts of a px would be rounded, and the cut would show on the closed card.
+      put(element, { transform: `scale(${1 / dots}) translate(${x1}px,${y1}px)` });
+      const c = element.getContext('2d');
+      c.setTransform(dots, 0, 0, dots, -x1, -y1);
+      work(c);
+    };
+    on(half.back, (c) => c.fill(shadow)); // black that shines through the closed cut would show as a line
+    on(half.view, (c) => {
+      c.save();
+      fill(c, card, w, h);
+      c.restore();
+      trim(c, shape);
+      if (card.aside) { Object.assign(c, { strokeStyle: color, lineWidth: 1.6, globalAlpha: Math.min(1, 0.8 / card.loud) }); c.stroke(shape); }
+    });
+    if (half.cross) on(half.cross, (c) => { c.save(); c.fillStyle = WHITE; c.scale(1.25, 1.25); c.fill(CROSS); c.restore(); trim(c, shape); });
+  });
+}
+
+const tiny = Object.assign(make('canvas'), { width: 16, height: 9 }).getContext('2d', { willReadFrequently: true });
+/** Bright pictures are held back while they stand aside, so that nothing outshines the card in front. */
+function loudness(view) {
+  tiny.drawImage(view, 0, 0, 16, 9);
+  const dots = tiny.getImageData(0, 0, 16, 9).data;
+  tiny.clearRect(0, 0, 16, 9); // nothing of a window may stay
+  let light = 0;
+  for (let i = 0; i < dots.length; i += 4) light += dots[i] * 0.3 + dots[i + 1] * 0.59 + dots[i + 2] * 0.11;
+  return 1 - 0.4 * clamp((light / 144 / 255 - 0.35) / 0.4);
+}
+
+/** Gets the pictures of a card. Until they are here it looks as before. */
+function look(card) {
+  const { picture, icon } = card, load = async (src) => {
+    if (!src) return null;
+    const image = Object.assign(new Image(), { src, alt: '' });
+    return image.decode().then(() => image, () => null);
+  };
+  later(Promise.all([load(picture), load(icon)]).then(([view, sign]) => {
+    if (card.picture !== picture || card.icon !== icon || !cards.includes(card)) return;
+    Object.assign(card, { view, sign, loud: view && card.kind === 'window' ? loudness(view) : 1 });
+    dress(card);
+    if (shown === card) { shown = null; return show(card); }
+  }));
+}
+
+/** Puts a card where the dots of its pictures meet the dots of the screen. */
+function seat(card) {
+  const [w, h] = KINDS[card.kind].size, snap = (x) => Math.round(x * sharp) / sharp, box = { left: `${snap(640 - w / 2)}px`, top: `${snap(MIDDLE - h / 2)}px`, width: `${w}px`, height: `${h}px` };
+  put(card.place, box);
 }
 
 function build(card) {
-  const [w, h] = SIZES[card.kind], place = make('div', `card ${card.kind}`), frame = make('div', 'frame');
-  const box = { left: `${640 - w / 2}px`, top: `${416 - h / 2}px`, width: `${w}px`, height: `${h}px` };
-  card.face = face(card);
-  card.shade = make('div', 'shade');
-  card.sweep = make('div', 'sweep');
-  card.shine = make('div', 'shine');
-  card.glow = make('div', 'glow');
-  frame.append(card.face);
-  card.shine.append(card.sweep);
-  place.append(card.glow, frame, card.shade, card.shine);
-  put(place, box);
-  card.ghosts = [1, 2].map(() => { const ghost = make('div', `ghost ${card.kind}`); put(ghost, { ...box, ...seen(0) }); return ghost; });
+  const [w, h] = KINDS[card.kind].size, place = make('div', 'card'), gap = make('div', 'solid');
+  const pair = [0, 1].map(() => {
+    const half = { box: make('div', 'half'), back: make('canvas'), view: make('canvas'), edge: make('div', 'solid edge') };
+    if (card.kind === 'close') half.cross = make('canvas');
+    half.box.append(half.back, half.view, ...(half.cross ? [half.cross] : []), half.edge);
+    put(half.edge, { transform: strip(w / 2 - 3, 0, h, 6, h / 2) });
+    return half;
+  });
+  place.append(gap, ...pair.map((half) => half.box));
   place.onclick = () => pick(card);
-  $('cards').append(...card.ghosts, place);
-  return Object.assign(card, { place, frame });
+  $('cards').append(place);
+  Object.assign(card, { place, gap, halves: pair, view: null, sign: null, loud: 1, aside: false });
+  seat(card);
+  dress(card);
+  return card;
 }
 
 /** Takes the listener's list. Cards that stay keep their elements, so nothing flickers. */
 function deal(list) {
-  const before = new Map(cards.map((c) => [c.id, c]));
+  const before = new Map(cards.map((c) => [c.id, c])), fresh = [];
   cards = list.map((card) => {
     const old = before.get(card.id);
-    if (!old) return build(card);
+    if (!old) { fresh.push(build(card)); return card; }
     before.delete(card.id);
-    const changed = old.picture !== card.picture || old.icon !== card.icon;
+    if (old.picture !== card.picture || old.icon !== card.icon) fresh.push(old);
     // What the list doesn't mention is gone: a minimised window has no picture any more.
-    Object.assign(old, { picture: undefined, large: undefined, icon: undefined, shape: undefined }, card);
-    if (changed) refresh(old);
-    return old;
+    return Object.assign(old, { picture: undefined, large: undefined, icon: undefined, shape: undefined }, card);
   });
-  for (const gone of before.values()) { gone.place.remove(); gone.ghosts.forEach((g) => g.remove()); }
+  for (const card of cards) put(card.place, { '@role': 'button', '@aria-label': card.name });
+  fresh.forEach(look);
+  for (const gone of before.values()) gone.place.remove();
+  measure();
 }
 
-function refresh(card) {
-  const next = face(card);
-  card.face.replaceWith(next);
-  card.face = next;
-  if (opened === card) { opened = null; show(card); }
+/** Finds out how much room each name needs. */
+function measure() {
+  const rulers = cards.map((card) => Object.assign(make('span', 'ink ruler'), { textContent: card.name }));
+  $('heading').append(...rulers);
+  rulers.forEach((ruler, i) => { cards[i].wide = ruler.offsetWidth; });
+  rulers.forEach((ruler) => ruler.remove());
 }
 
-let opened = null;
+/** What fills the screen: first the picture from the card, then the large one. Returns when that is there. */
+let shown = null;
 function show(card) {
-  if (opened === card) return;
-  opened = card;
-  $('opened').replaceChildren(face(card, true));
+  if (shown === card) return;
+  shown = card;
+  let ready;
+  const box = make('div', `face ${card.kind}`), crop = (image) => fills(card.kind, card.shape || [image.naturalWidth, image.naturalHeight]);
+  const view = (image) => { image.className = crop(image) ? 'view' : 'view whole'; box.replaceChildren(image); box.className = 'face'; };
+  if (card.view) view(card.view.cloneNode());
+  else if (card.kind !== 'window') box.append(copy(card.kind === 'phone' ? 'sign' : 'cross'));
+  else {
+    if (card.icon) box.append(Object.assign(make('img', 'icon'), { src: card.icon, alt: '' }));
+    box.append(Object.assign(make('p'), { textContent: card.app || card.name }));
+  }
+  if (card.large) {
+    const large = Object.assign(new Image(), { src: card.large, alt: '' });
+    ready = large.decode().then(() => view(large), () => {});
+    later(ready);
+  }
+  $('opened').replaceChildren(box, ...jaws);
+  return ready;
+}
+
+/** The big name of the opening screen, as a picture like everything that moves. */
+function write() {
+  for (const name of document.querySelectorAll('.name')) {
+    Object.assign(name, { width: Math.round(1280 * sharp), height: Math.round(340 * sharp) });
+    const c = name.getContext('2d');
+    c.setTransform(sharp, 0, 0, sharp, 640 * sharp, 314 * sharp);
+    Object.assign(c, { font: '900 ultra-condensed 400px Saira', textAlign: 'center', fillStyle: name.parentElement.id === 'inside' ? '#000' : WHITE });
+    c.scale(888 / c.measureText('flickCast').width, 1);
+    c.fillText('flickCast', 0, 0);
+  }
 }
 
 const nextFrame = () => new Promise((done) => requestAnimationFrame(done));
+const letters = document.fonts.load(`900 ${TITLE}px Saira`).then(() => { write(); measure(); cards.forEach((c) => c.view || dress(c)); })
+  .catch(() => {}); // the ring opens without it too, in another font
 
 /** Waits until everything has been drawn once, which takes longer than any time after that. */
 async function warm() {
-  await Promise.race([Promise.all(loading), new Promise((done) => setTimeout(done, 500))]);
+  await Promise.race([Promise.all([letters, ...loading]), new Promise((done) => setTimeout(done, 500))]);
+  draw();
   for (let i = 0; i < 3; i++) await nextFrame();
 }
 
@@ -388,7 +575,7 @@ function greet() {
   const hour = new Date().getHours(), windows = cards.filter((c) => c.kind === 'window').length;
   const day = hour < 5 || hour >= 18 ? 'evening' : hour < 12 ? 'morning' : 'afternoon';
   const here = windows ? `${windows} window${windows > 1 ? 's' : ''} and your phone are here.` : 'Your phone is here.';
-  put($('hello'), { text: `Good ${day}. ${here}` });
+  document.querySelectorAll('.hello').forEach((hello) => put(hello, { text: `Good ${day}. ${here}` }));
 }
 
 function clock() {
@@ -399,10 +586,15 @@ function clock() {
   put($('date'), { text: `${name({ weekday: 'long' })}, ${now.getDate()} ${name({ month: 'long' })}` });
 }
 
-function tellAround({ laptop, phone, wifi, playing }) {
-  const rows = [['Laptop battery', laptop && `${laptop}%`], ['Phone battery', phone && `${phone}%`, 'phone'], ['Wi-Fi', wifi]];
-  $('power').replaceChildren(...rows.filter(([, value]) => value).flatMap(([what, value, look]) => [
-    Object.assign(make('dt'), { textContent: what }), Object.assign(make('dd', look), { textContent: value })]));
+function tellAround({ laptop, phone, wifi, playing, clock = true }) {
+  $('clock').hidden = !clock;
+  const facts = [['Laptop battery', laptop, ''], ['Phone battery', phone, 'phone'], ['Wi-Fi', wifi, 'words']];
+  $('power').replaceChildren(...facts.filter(([, value]) => value).map(([what, value, look]) => {
+    const fact = make('div'), number = look !== 'words', shows = Object.assign(make('dd', look), { textContent: number ? `${value}%` : value });
+    if (number) shows.style.setProperty('--level', `${value}%`);
+    fact.append(Object.assign(make('dt'), { textContent: what }), shows);
+    return fact;
+  }));
   $('playing').hidden = !playing;
   $('track').textContent = playing || '';
 }
@@ -420,8 +612,8 @@ const tell = (what, about) => fetch(what, { method: 'POST', body: JSON.stringify
 const orders = {
   // The ring as it will be, while the window is still see-through. "start" then begins the opening.
   async open(order) {
-    Object.assign(v, { beam: 1, wave: 1, ms: DONE, pos: order.at, speed: 0, flash: 0, zoom: 0 });
-    mode = 'ring'; full = hurry = armed = waiting = false; warming = true; at = lead = order.at; opened = null;
+    Object.assign(v, { beam: 1, wave: 1, ms: DONE, pos: order.at, speed: 0, flash: 0, zoom: 0, kick: 1 });
+    mode = 'ring'; full = hurry = armed = waiting = false; warming = true; at = lead = order.at; shown = null;
     explain('');
     deal(order.cards);
     show(cards[wrap(at)]);
@@ -441,21 +633,21 @@ const orders = {
   turn(order) {
     explain('');
     // Before there is a ring to turn, it simply unfolds around another card.
-    if (v.ms < UNFOLD) v.pos = lead = order.at; else armed = true;
+    if (v.ms < UNFOLD) v.pos = lead = order.at; else if (order.at !== at) { armed = true; way = Math.sign(at - order.at); }
     at = order.at;
     draw();
     wake();
   },
   enter(order) {
-    mode = 'item'; waiting = !!order.waiting;
+    mode = 'item'; waiting = !!order.waiting; v.kick = 0;
     promise(order.number, () => v.zoom === 1);
     wake();
   },
   // Mostly sent while the page is out of sight: its picture has to be the new one when it comes back.
   async prepare(order) {
     deal(order.cards);
-    Object.assign(v, { ms: DONE, beam: 1, wave: 1, pos: order.at, speed: 0, flash: 0, zoom: order.zoomed ? 1 : v.zoom });
-    at = lead = order.at; mode = 'item'; waiting = false;
+    Object.assign(v, { ms: DONE, beam: 1, wave: 1, pos: order.at, speed: 0, flash: 0, zoom: order.zoomed ? 1 : v.zoom, kick: 1 });
+    at = lead = order.at; mode = 'item'; armed = waiting = false;
     explain(order.problem);
     clock();
     draw();
@@ -476,16 +668,16 @@ const orders = {
   // The page stays open out of sight, but what it showed is private.
   forget() {
     cancelAnimationFrame(frame);
-    frame = 0; busy = false; promised = null; opened = null;
+    frame = 0; busy = false; promised = null; shown = null;
     deal([]);
     $('opened').replaceChildren();
-    for (const word of [...words, $('kind')]) put(word, { text: '' });
+    for (const { ink, about } of words) { put(ink, { text: '' }); put(about, { text: '' }); }
     explain('');
     tellAround({});
   },
   picture(order) {
     const card = cards.find((c) => c.id === order.id);
-    if (card) { Object.assign(card, order); refresh(card); }
+    if (card) { Object.assign(card, order); look(card); }
   },
   around: tellAround,
 };
@@ -514,13 +706,18 @@ addEventListener('mousemove', (event) => {
 addEventListener('contextmenu', (event) => event.preventDefault());
 
 function fit() {
-  const scale = Math.min(innerWidth / 1280, innerHeight / 720);
-  $('stage').style.transform = `scale(${scale})`;
-  sharp = scale * devicePixelRatio; // so that the floor has as many dots as the screen
-  Object.assign(canvas.canvas, { width: Math.round(1440 * sharp), height: Math.round(810 * sharp) });
-  paint(performance.now());
+  const scale = Math.min(innerWidth / 1280, innerHeight / 720), dot = (x) => Math.round(x * devicePixelRatio) / devicePixelRatio;
+  $('stage').style.transform = `translate(${dot((innerWidth - 1280 * scale) / 2)}px,${dot((innerHeight - 720 * scale) / 2)}px) scale(${scale})`;
+  beyond = 6 + (innerHeight / scale - 720) / 2;
+  put($('sweep'), { top: `${-beyond}px`, height: `${720 + 2 * beyond}px` });
+  if (sharp !== scale * devicePixelRatio) {
+    sharp = scale * devicePixelRatio; // so that everything drawn here has as many dots as the screen
+    Object.assign(canvas.canvas, { width: Math.round(1240 * sharp), height: Math.round(268 * sharp) });
+    write();
+    for (const card of cards) { seat(card); dress(card); }
+  }
+  draw();
 }
 addEventListener('resize', fit);
 fit();
 setInterval(clock, 5000);
-for (let i = 0; i < 4; i++) words.push($('titles').appendChild(make('div')));

@@ -13,7 +13,7 @@ from page import Page, PageError
 log = logging.getLogger("flickcast.ring")
 
 OPENING_SECONDS = 2.1  # how long ring.js shows the opening screen before the ring unfolds
-CARD = (496, 279)  # the size of a window's card in ring.js, on a stage of 1280 x 720
+CARD = (630, 354)  # the size of a window's card in ring.js, on a stage of 1280 x 720
 LONG_AGO = 1800  # after this many seconds the whole opening plays again
 AROUND_SECONDS = 5  # how often to look at what is playing, and
 SLOW_SECONDS = 60  # at the batteries and the Wi-Fi
