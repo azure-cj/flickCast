@@ -8,6 +8,7 @@ import struct
 import threading
 import time
 import unittest
+from ctypes import wintypes
 from unittest import mock
 
 from tests.test_laptop import SCREEN, TOKEN, TV, ListenerCase
@@ -334,6 +335,25 @@ class RingCase(unittest.TestCase):
         time.sleep(0.3)
         self.assertEqual(self.page.last("around"), FACTS)
 
+    def test_a_window_returns_to_a_screen_that_is_there(self):
+        rect = wintypes.RECT
+        near = windows._monitor(windows._MonitorFromRect(ctypes.byref(rect(0, 0, 9, 9)), 2))
+        self.assertEqual(windows._on_a_screen(rect(-8, 0, 300, 200), near), (-8, 0, 308, 200))
+        gone = rect(near.right, 0, near.right + 1920, 1080)
+        for left in (near.right - 8, near.right + 900):  # it stood on the screen that was unplugged
+            place = windows._on_a_screen(rect(left, 50, left + 300, 250), rect(90000, 0, 91920, 1080))
+            self.assertEqual(place[2:], (300, 200))
+            at = windows._monitor(windows._MonitorFromRect(ctypes.byref(rect(left, 50, left + 300, 250)), 2))
+            self.assertTrue(at.left <= place[0] and place[0] + 300 <= at.right, place)
+            self.assertNotEqual(bytes(at), bytes(gone))
+
+    def test_what_a_card_says_about_its_window(self):
+        for app, minimised, about in (("iTunes", False, "iTunes"), ("eM Client", True, "eM Client, minimised"),
+                                      ("", True, "Minimised"), ("", False, "Window")):
+            card = ring.Card("window-1", "window", "Title")
+            self.ring._look(card, windows.Window(1, "Title", app, minimised))
+            self.assertEqual(card.about, about)
+
     def test_short_titles(self):
         for title, app, short in (
             ("Notes - Microsoft Word", "Microsoft Word", "Notes"),
@@ -368,9 +388,11 @@ class RingFlickCase(ListenerCase):
         self.assertEqual(self.flick()[:2], (200, "playing"))
         self.assertFalse(self.player.is_running())
         self.assertEqual(self.call("/status", "GET")[1]["ring"], "open")
+        self.assertNotIn("phone", self.call("/status", "GET")[1])
         self.assertEqual(self.flick()[:2], (200, "playing"))
         self.assertTrue(self.player.is_running())
         self.assertEqual((self.ring.mode, self.ring.page.is_showing), ("item", False))
+        self.assertIs(self.call("/status", "GET")[1]["phone"], True)
         self.assertEqual(self.flick("/next"), (409, "playing", "Flick forward first, to go back to the ring."))
         self.assertEqual(self.flick(), (200, "playing", "Back to the ring."))
         self.assertFalse(self.player.is_running())
@@ -419,13 +441,16 @@ class RingFlickCase(ListenerCase):
     def test_a_dark_phone_opens_nothing(self):
         self.build_ring({"wake": "Asleep"})
         self.assertEqual(self.flick()[:2], (409, "stopped"))
-        self.assertEqual(self.ring.page.did(), [])
+        self.assertNotIn("(appear)", self.ring.page.did())
+        self.assertEqual((self.ring.page.is_showing, self.ring.page.files), (False, {}))
 
     def test_a_phone_that_can_not_be_started_leads_back(self):
         self.build_ring(screen="laptop")
         self.flick()
         self.player.command = ["C:/not/there/scrcpy.exe"]
-        status, state, message = self.flick()
+        status, body = self.call()
+        state, message = body["state"], body["message"]
+        self.assertIs(body["phone"], False)
         self.assertEqual((status, state, self.ring.mode), (502, "playing", "ring"))
         self.assertIn("could not start", message)
         self.assertEqual(self.ring.page.last("back")["problem"], message)

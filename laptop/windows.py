@@ -92,6 +92,7 @@ _SetWindowPos = _declare(_user32, "SetWindowPos", wintypes.BOOL, HWND, HWND, INT
 _GetWindowPlacement = _declare(_user32, "GetWindowPlacement", wintypes.BOOL, HWND, ctypes.POINTER(WINDOWPLACEMENT))
 _SetWindowPlacement = _declare(_user32, "SetWindowPlacement", wintypes.BOOL, HWND, ctypes.POINTER(WINDOWPLACEMENT))
 _MonitorFromWindow = _declare(_user32, "MonitorFromWindow", wintypes.HMONITOR, HWND, wintypes.DWORD)
+_MonitorFromRect = _declare(_user32, "MonitorFromRect", wintypes.HMONITOR, ctypes.POINTER(wintypes.RECT), wintypes.DWORD)
 _GetMonitorInfo = _declare(_user32, "GetMonitorInfoW", wintypes.BOOL, wintypes.HMONITOR, ctypes.POINTER(MONITORINFO))
 _GetWindowThreadProcessId = _declare(
     _user32, "GetWindowThreadProcessId", wintypes.DWORD, HWND, ctypes.POINTER(wintypes.DWORD))
@@ -363,6 +364,23 @@ def _placement(hwnd):
     return place if _GetWindowPlacement(hwnd, ctypes.byref(place)) else None
 
 
+def _monitor(handle):
+    info = MONITORINFO(ctypes.sizeof(MONITORINFO))
+    _GetMonitorInfo(handle, ctypes.byref(info))
+    return info.rcMonitor
+
+
+def _on_a_screen(rect, home):
+    """Where a window belongs that stood at rect: right there, unless its screen (home) is gone. Then
+    it is moved to the nearest one, or it would be open but nowhere to be seen."""
+    screen = _monitor(_MonitorFromRect(ctypes.byref(rect), MONITOR_DEFAULTTONEAREST))
+    width, height = rect.right - rect.left, rect.bottom - rect.top
+    if bytes(screen) == bytes(home):
+        return rect.left, rect.top, width, height
+    return (max(screen.left, min(rect.left, screen.right - width)),
+            max(screen.top, min(rect.top, screen.bottom - height)), width, height)
+
+
 class Large:
     """A window that fills a screen for a while, and then goes back to how it was.
     refused: Windows doesn't let us, because its program runs as administrator."""
@@ -389,15 +407,15 @@ class Large:
         self._before = place
         if place.showCmd == SW_SHOWNORMAL:
             self._rect = whole  # Windows doesn't count half of the screen as a window's normal place
+            self._home = _monitor(_MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST))
         if not here:
             self._move_to(screen)
         if self._maximised:
             _ShowWindowAsync(hwnd, SW_MAXIMIZE)
 
     def _is_on(self, screen):
-        info = MONITORINFO(ctypes.sizeof(MONITORINFO))
-        _GetMonitorInfo(_MonitorFromWindow(self.hwnd, MONITOR_DEFAULTTONEAREST), ctypes.byref(info))
-        return (info.rcMonitor.left, info.rcMonitor.top) == (screen.x, screen.y)
+        here = _monitor(_MonitorFromWindow(self.hwnd, MONITOR_DEFAULTTONEAREST))
+        return (here.left, here.top) == (screen.x, screen.y)
 
     def _move_to(self, screen):
         # A maximised window can't move to another screen, and maximising it there needs it to be there.
@@ -421,5 +439,5 @@ class Large:
             before.showCmd, before.showCmd)
         _SetWindowPlacement(self.hwnd, ctypes.byref(before))
         if self._rect:
-            _SetWindowPos(self.hwnd, None, self._rect.left, self._rect.top, self._rect.right - self._rect.left,
-                          self._rect.bottom - self._rect.top, SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS)
+            _SetWindowPos(self.hwnd, None, *_on_a_screen(self._rect, self._home),
+                          SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS)

@@ -74,8 +74,17 @@ enum class Showing {
     PHONE,
 }
 
-/** [showing] is null when the laptop did not say. [onPhone]: the reason is here, not on the laptop. */
-data class Reply(val ok: Boolean, val message: String, val showing: Showing? = null, val onPhone: Boolean = false)
+/**
+ * [showing] is null when the laptop did not say. [onPhone]: the reason is here, not on the laptop.
+ * [aboutPhone]: with the ring open, this one says whether the laptop could show the phone.
+ */
+data class Reply(
+    val ok: Boolean,
+    val message: String,
+    val showing: Showing? = null,
+    val onPhone: Boolean = false,
+    val aboutPhone: Boolean = false,
+)
 
 /** What the phone can ask of the laptop. Windows are the ones Alt+Tab shows, or the cards of the ring. */
 enum class Ask(val method: String, val path: String) {
@@ -141,6 +150,7 @@ class Laptop(
                     "stopped" -> Showing.NOTHING
                     else -> null
                 },
+                aboutPhone = answer.has("phone"),
             )
         }
     } catch (err: IOException) {

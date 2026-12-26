@@ -81,12 +81,14 @@ class Ring:
 
     # --- opening and closing ---
 
-    def open(self, screen):
-        """Show the ring on a screen. Raises PageError if its window can't be opened."""
+    def open(self, screen, permit=lambda: None):
+        """Show the ring on a screen. Raises PageError if its window can't be opened. permit: called
+        when everything is ready but nothing can be seen yet, and stops it by raising something."""
         with self._lock:
             self.page.start()
             self.screen = screen
-            self._was_in_front = self.desk.in_front()
+            in_front = self.desk.in_front()
+            self._was_in_front = in_front if in_front != self.page.window else None
             self.page.forget()
             self.page.cover(screen)
             self.cards = [Card("phone", "phone", "Your phone", "Phone screen")]
@@ -100,6 +102,13 @@ class Ring:
                 self.page.stop()
                 self._forget()
                 raise PageError(NO_ANSWER)
+            try:
+                permit()
+            except Exception:
+                self.mode = "off"
+                self.page.vanish()
+                self._forget()
+                raise
             self._opened_at = time.monotonic()
             self._full = self._opened_at - self._closed_at > LONG_AGO
             self.page.send("start", full=self._full)
@@ -252,8 +261,10 @@ class Ring:
     def _look(self, card, window):
         card.window = window
         card.name = window.title or window.app
-        card.about = ", ".join(filter(None, (window.app, window.minimised and "minimised"))) or "window"
-        card.about = card.about[0].upper() + card.about[1:]
+        if window.app:
+            card.about = f"{window.app}{', minimised' if window.minimised else ''}"
+        else:  # Windows doesn't tell which program some windows belong to
+            card.about = "Minimised" if window.minimised else "Window"
         card.looks = {"app": window.app}
         for what, data in (("large", window.picture), ("picture", window.small), ("icon", window.icon)):
             if data:

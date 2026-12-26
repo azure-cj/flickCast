@@ -20,6 +20,7 @@ from ctypes import wintypes
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import desktop
 from desktop import activate, wait_until
 
 log = logging.getLogger("flickcast.page")
@@ -49,6 +50,7 @@ _user32.SetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int, wintypes.LONG]
 _user32.SetLayeredWindowAttributes.argtypes = [wintypes.HWND, wintypes.COLORREF, ctypes.c_ubyte, wintypes.DWORD]
 _user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND] + [ctypes.c_int] * 4 + [wintypes.UINT]
 _user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+_user32.GetForegroundWindow.restype = wintypes.HWND
 _user32.IsWindow.argtypes = [wintypes.HWND]
 _user32.IsIconic.argtypes = [wintypes.HWND]
 _kernel32.CreateJobObjectW.restype = wintypes.HANDLE
@@ -78,6 +80,12 @@ def _ends_with_us():
     limit = JOB_LIMIT(LimitFlags=KILL_ON_CLOSE)
     _kernel32.SetInformationJobObject(job, JOB_LIMITS, ctypes.byref(limit), ctypes.sizeof(limit))
     return job
+
+
+def _process(hwnd):
+    pid = wintypes.DWORD()
+    _user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    return pid.value
 
 
 def find_edge():
@@ -114,6 +122,8 @@ class Page:
         self._proc = self._window = self._server = self._job = None
         self._folder, self._ending = None, {}  # the folder in use, and the last Edge that had each one
         self.is_showing = False
+        self._was_shown = False
+        self._in_use = None  # the window that had the keyboard before Edge started
 
     # --- the window ---
 
@@ -142,7 +152,8 @@ class Page:
 
     def _open(self, folder, timeout):
         """Returns False if Edge ended at once, and raises PageError if it runs but shows no window."""
-        self._folder = folder
+        self._folder, self._was_shown = folder, False
+        self._in_use = _user32.GetForegroundWindow()
         self._server = _Server(self)
         threading.Thread(target=self._server.serve_forever, daemon=True).start()
         hidden = subprocess.STARTUPINFO(dwFlags=subprocess.STARTF_USESHOWWINDOW, wShowWindow=SW_HIDE)
@@ -159,7 +170,8 @@ class Page:
             startupinfo=hidden, creationflags=subprocess.NORMAL_PRIORITY_CLASS)
         self._job = self._job or _ends_with_us()
         _kernel32.AssignProcessToJobObject(self._job, int(proc._handle))
-        wait_until(lambda: proc.poll() is not None or self._orders and self._find_window(), timeout)
+        wait_until(lambda: self._leave_the_keyboard(proc) or proc.poll() is not None
+                   or self._orders and self._find_window(), timeout)
         if not self.ready:
             ended = proc.poll() is not None
             self.stop()
@@ -178,6 +190,7 @@ class Page:
             window = self._window
             if self._proc is not proc:
                 return
+            self._leave_the_keyboard(proc)
             if not _user32.IsWindow(window):  # its program can live on for seconds
                 break
             if self.is_showing and _user32.IsIconic(window):  # Win+D: someone wants the desktop
@@ -194,11 +207,15 @@ class Page:
         proc.kill()
         self.on_gone(was_showing)
 
+    def _leave_the_keyboard(self, proc):
+        """Edge likes to take the keyboard for a new window, also for one that nobody can see."""
+        if not self._was_shown and self._in_use and _process(_user32.GetForegroundWindow()) == proc.pid:
+            desktop.activate(self._in_use)
+
     def _find_window(self):
         def visit(hwnd, _):
-            pid, name = wintypes.DWORD(), ctypes.create_unicode_buffer(64)
-            _user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-            if pid.value == self._proc.pid and _user32.GetWindowTextLengthW(hwnd):
+            name = ctypes.create_unicode_buffer(64)
+            if _process(hwnd) == self._proc.pid and _user32.GetWindowTextLengthW(hwnd):
                 _user32.GetClassNameW(hwnd, name, 64)
                 if name.value == WINDOW_CLASS:
                     self._window = hwnd
@@ -244,6 +261,7 @@ class Page:
     def cover(self, screen):
         """Go above everything else on a screen, but see-through: the page only draws while its
         window is shown, and the first time takes it a moment."""
+        self._was_shown = True
         self._see_through(0)
         if _user32.IsIconic(self._window):  # SetWindowPos leaves a minimised window as it is
             _user32.ShowWindow(self._window, SW_SHOWNOACTIVATE)

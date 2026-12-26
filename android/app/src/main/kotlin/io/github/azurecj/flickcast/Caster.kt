@@ -56,7 +56,7 @@ class Caster(private val app: App) {
             if (ask == Ask.TOGGLE && !byFlick) {
                 val asked = send(Ask.STATUS, pairing, home)
                 if (asked.showing != now.showing) {
-                    app.state.update { it.copy(sending = false) }
+                    app.state.update { it.copy(sending = false, showing = asked.showing ?: Showing.NOTHING) }
                     if (asked.showing == null) finish(asked, byFlick = false)
                     return@launch
                 }
@@ -68,7 +68,8 @@ class Caster(private val app: App) {
             app.state.update {
                 // On the connection page this tells more than the test did. Stopping tells nothing, and
                 // the ring opens even if the laptop can't show the phone.
-                val tells = it.check?.running == false && !choosing && (!reply.ok || reply.showing == Showing.PHONE)
+                val tells = it.check?.running == false &&
+                    if (choosing) reply.aboutPhone else !reply.ok || reply.showing == Showing.PHONE
                 it.copy(sending = false, check = if (tells) reply.toCheck(pairing) else it.check)
             }
             finish(reply, byFlick)

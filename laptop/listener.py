@@ -23,6 +23,7 @@ import socketserver
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -211,9 +212,10 @@ class Caster:
             screen = displays.pick_screen(self.find_displays(), self.screen)
         except displays.DisplayError as err:
             raise ToggleError(502, str(err)) from err
-        self._refuse_from_a_dark_phone()
         began = time.monotonic()
-        self.ring.open(screen)
+        # Both take a moment, so the ring gets ready while the phone is asked.
+        with ThreadPoolExecutor(1) as pool:
+            self.ring.open(screen, pool.submit(self._refuse_from_a_dark_phone).result)
         self.watch_screen()
         threading.Thread(target=self._look_at_phone, args=(from_phone,), daemon=True).start()
         log.info("Ring with %d cards on %s after %.1f s", len(self.ring.cards), screen.name, time.monotonic() - began)
@@ -225,7 +227,10 @@ class Caster:
             with self._adb_lock:
                 if self.player.is_running() or self.adb.ensure_connected(phone_is_here=from_phone) != "Awake":
                     return
-            self.ring.show_phone(self.adb.picture())
+            picture = self.adb.picture()
+            if not picture:
+                log.info("The phone gave no picture of its screen")
+            self.ring.show_phone(picture)
         except (AdbError, OSError) as err:
             log.info("No picture of the phone: %s", err)  # choosing it will explain that
 
@@ -500,7 +505,11 @@ class Handler(BaseHTTPRequestHandler):
         if show_state:
             body["state"] = self.server.caster.state
             if self.server.caster.choosing:
-                body["ring"] = "open" if self.server.caster.ring.mode == "ring" else "chosen"
+                ring = self.server.caster.ring
+                body["ring"] = "open" if ring.mode == "ring" else "chosen"
+                # For the app's connection page: whether the phone could be shown, if this was about that.
+                if status == 502 or ok and ring.mode == "item" and ring.front.kind == "phone":
+                    body["phone"] = ok
         data = json.dumps(body).encode()
         try:
             self.send_response(status)

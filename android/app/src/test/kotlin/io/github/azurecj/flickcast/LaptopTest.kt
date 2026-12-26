@@ -93,6 +93,12 @@ class LaptopTest {
     }
 
     @Test
+    fun `knows that the phone could not be shown from the ring`() {
+        serve(answer = """{"ok": false, "message": "No.", "state": "playing", "ring": "open", "phone": false}""")
+        assertEquals(Reply(false, "No.", Showing.RING, aboutPhone = true), laptop().send(Ask.TOGGLE))
+    }
+
+    @Test
     fun `knows that something in the ring was chosen`() {
         serve(answer = """{"ok": true, "message": "Fine.", "state": "playing", "ring": "chosen"}""")
         assertEquals(Showing.CHOSEN, laptop().send(Ask.TOGGLE).showing)
