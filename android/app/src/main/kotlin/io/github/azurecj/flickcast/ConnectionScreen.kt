@@ -14,10 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -25,7 +22,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -69,20 +65,19 @@ fun ConnectionScreen(state: State, app: App, requests: Requests, onDone: () -> U
 @Composable
 private fun FirstTime(state: State, requests: Requests) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val roomy = maxHeight >= 600.dp && !hasLargeText()
-    val colors = MaterialTheme.colorScheme
     ScrollingColumn(topPadding = 8.dp) {
-        Text("Connect your laptop", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
+        Text("Connect your laptop", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineLarge)
         Text(
             "Then a flick shows this phone on it.",
             Modifier.padding(top = 2.dp, bottom = 24.dp),
-            color = colors.onSurfaceVariant,
+            color = SOFT,
             style = MaterialTheme.typography.bodyLarge,
         )
         if (roomy) {
             Image(
-                remember(colors) { cableDrawing(colors) },
+                CABLE,
                 null,
-                Modifier.fillMaxWidth().padding(bottom = 24.dp).height(120.dp),
+                Modifier.fillMaxWidth().padding(bottom = 24.dp).height(140.dp),
             )
         }
         Steps(state, requests)
@@ -153,9 +148,9 @@ private fun Checks(state: State, app: App, requests: Requests, onDone: () -> Uni
             Modifier.padding(top = 14.dp).semantics { liveRegion = LiveRegionMode.Polite },
             style = MaterialTheme.typography.bodyLarge,
         )
-        Button(onDone, wide) { Text("Done", style = MaterialTheme.typography.titleMedium) }
+        Button(onDone, wide, shape = BLOCK) { Text("Done", style = MaterialTheme.typography.titleMedium) }
     } else {
-        Button(app.caster::check, wide, enabled = here && !testing) {
+        Button(app.caster::check, wide, enabled = here && !testing, shape = BLOCK) {
             Text(if (testing) "Checking" else "Check again", style = MaterialTheme.typography.titleMedium)
         }
     }
@@ -164,7 +159,7 @@ private fun Checks(state: State, app: App, requests: Requests, onDone: () -> Uni
 
 @Composable
 private fun CheckRow(title: String, text: String, result: Outcome, action: @Composable () -> Unit = {}) =
-    Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+    Surface(Modifier.fillMaxWidth(), color = PANEL) {
         Row(
             Modifier.heightIn(min = 64.dp).padding(start = 16.dp, top = 10.dp, end = 12.dp, bottom = 10.dp),
             Arrangement.spacedBy(14.dp),
@@ -193,14 +188,14 @@ private fun ResultIcon(result: Outcome) = Box(Modifier.size(24.dp), Alignment.Ce
     when (result) {
         Outcome.WORKS -> Icon(Icons.tick, "Works", tint = colors.primary)
         Outcome.FAILS -> Icon(Icons.alert, "Problem", tint = colors.error)
-        Outcome.TESTING -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.5.dp)
-        Outcome.UNKNOWN -> Surface(Modifier.size(8.dp), CircleShape, colors.outline) {}
+        Outcome.TESTING -> Pulse()
+        Outcome.UNKNOWN -> Surface(Modifier.size(8.dp), BLOCK, colors.outline) {}
     }
 }
 
 @Composable
 private fun SmallButton(text: String, description: String, onClick: () -> Unit) =
-    FilledTonalButton(onClick, Modifier.semantics { contentDescription = description }) { Text(text) }
+    FilledTonalButton(onClick, Modifier.semantics { contentDescription = description }, shape = BLOCK) { Text(text) }
 
 @Composable
 private fun Steps(state: State, requests: Requests) = Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -238,11 +233,11 @@ private fun Step(number: Int, text: String, done: Boolean = false, content: @Com
     Arrangement.spacedBy(14.dp),
 ) {
     val colors = MaterialTheme.colorScheme
-    // The circle grows with the number in it.
+    // The box grows with the number in it.
     val size = with(LocalDensity.current) { 25.sp.toDp() }
     Surface(
         Modifier.size(size),
-        CircleShape,
+        BLOCK,
         if (done) colors.primary else colors.secondaryContainer,
         if (done) colors.onPrimary else colors.onSecondaryContainer,
     ) {
@@ -260,8 +255,8 @@ private fun Step(number: Int, text: String, done: Boolean = false, content: @Com
 @Composable
 private fun Command(text: String) = Surface(
     Modifier.fillMaxWidth(),
-    shape = RoundedCornerShape(12.dp),
-    color = MaterialTheme.colorScheme.surfaceContainerLow,
+    shape = ROW,
+    color = PANEL,
 ) {
     Text(
         text,

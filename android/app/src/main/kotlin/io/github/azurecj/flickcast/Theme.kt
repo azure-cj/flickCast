@@ -1,114 +1,106 @@
 package io.github.azurecj.flickcast
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
 
-/** The tertiary colour, amber, means "live": sharing, or flick now. Nothing else uses it. */
-private val DARK = darkColorScheme(
-    primary = Color(0xFFA6DCEC),
-    onPrimary = Color(0xFF04303D),
-    primaryContainer = Color(0xFF1B5264),
-    onPrimaryContainer = Color(0xFFD2F0F8),
-    inversePrimary = Color(0xFF0B4B5E),
-    secondary = Color(0xFFA9C3CB),
-    onSecondary = Color(0xFF0C2D39),
-    secondaryContainer = Color(0xFF1B5264),
-    onSecondaryContainer = Color(0xFFD2F0F8),
-    tertiary = Color(0xFFFFC65A),
-    onTertiary = Color(0xFF2A1B00),
-    tertiaryContainer = Color(0xFF5A4110),
-    onTertiaryContainer = Color(0xFFFFE3AE),
-    background = Color(0xFF071F28),
-    onBackground = Color(0xFFE5F1F4),
-    surface = Color(0xFF071F28),
-    onSurface = Color(0xFFE5F1F4),
-    surfaceVariant = Color(0xFF1A4757),
-    onSurfaceVariant = Color(0xFFA9C3CB),
-    surfaceTint = Color(0xFF071F28),
-    inverseSurface = Color(0xFFE5F1F4),
-    inverseOnSurface = Color(0xFF0A242D),
-    error = Color(0xFFFFB4A8),
-    onError = Color(0xFF5A130B),
-    errorContainer = Color(0xFF6B1A20),
-    onErrorContainer = Color(0xFFFFDEDA),
-    outline = Color(0xFF6F909B),
-    outlineVariant = Color(0xFF285060),
-    surfaceBright = Color(0xFF1F4F60),
-    surfaceDim = Color(0xFF071F28),
-    surfaceContainerLowest = Color(0xFF041820),
-    surfaceContainerLow = Color(0xFF0C2D39),
-    surfaceContainer = Color(0xFF113847),
-    surfaceContainerHigh = Color(0xFF1A4757),
-    surfaceContainerHighest = Color(0xFF235363),
+/** The colours of the ring on the laptop. Ice blue is the laptop and what can be tapped. */
+val ICE = Color(0xFF9BE4FF)
+
+/** This phone, or "now": start, flick, or something is wrong. */
+val EMBER = Color(0xFFFF3A0D)
+val SOFT = Color(0xFFA3AEB3)
+val LINE = Color(0xFF5E676B)
+val PANEL = Color(0xFF0E1112)
+val RAISED = Color(0xFF1D2224)
+val OFF = Color(0xFF343B3E)
+
+/** Black in the light theme too, like the ring that it belongs to. */
+private val COLORS = darkColorScheme(
+    primary = ICE,
+    onPrimary = Color.Black,
+    primaryContainer = RAISED,
+    onPrimaryContainer = Color.White,
+    inversePrimary = Color.Black,
+    secondary = SOFT,
+    onSecondary = Color.Black,
+    secondaryContainer = RAISED,
+    onSecondaryContainer = ICE,
+    tertiary = EMBER,
+    onTertiary = Color.Black,
+    tertiaryContainer = RAISED,
+    onTertiaryContainer = Color.White,
+    background = Color.Black,
+    onBackground = Color.White,
+    surface = Color.Black,
+    onSurface = Color.White,
+    surfaceVariant = RAISED,
+    onSurfaceVariant = SOFT,
+    surfaceTint = Color.Black,
+    inverseSurface = Color.White,
+    inverseOnSurface = Color.Black,
+    error = EMBER,
+    onError = Color.Black,
+    errorContainer = RAISED,
+    onErrorContainer = Color.White,
+    outline = LINE,
+    outlineVariant = OFF,
+    surfaceBright = RAISED,
+    surfaceDim = Color.Black,
+    surfaceContainerLowest = Color.Black,
+    surfaceContainerLow = PANEL,
+    surfaceContainer = RAISED,
+    surfaceContainerHigh = RAISED,
+    surfaceContainerHighest = OFF,
 )
 
-private val LIGHT = lightColorScheme(
-    primary = Color(0xFF0B4B5E),
-    onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFBFE3EE),
-    onPrimaryContainer = Color(0xFF06303D),
-    inversePrimary = Color(0xFFA6DCEC),
-    secondary = Color(0xFF3D5862),
-    onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFBFE3EE),
-    onSecondaryContainer = Color(0xFF06303D),
-    tertiary = Color(0xFFFFC24A),
-    onTertiary = Color(0xFF2A1B00),
-    tertiaryContainer = Color(0xFFFFE3AE),
-    onTertiaryContainer = Color(0xFF3B2700),
-    background = Color(0xFFF3F8FA),
-    onBackground = Color(0xFF0A242D),
-    surface = Color(0xFFF3F8FA),
-    onSurface = Color(0xFF0A242D),
-    surfaceVariant = Color(0xFFCBDDE3),
-    onSurfaceVariant = Color(0xFF3D5862),
-    surfaceTint = Color(0xFFF3F8FA),
-    inverseSurface = Color(0xFF0C2D39),
-    inverseOnSurface = Color(0xFFE5F1F4),
-    error = Color(0xFFA5281B),
-    onError = Color(0xFFFFFFFF),
-    errorContainer = Color(0xFFFFDAD3),
-    onErrorContainer = Color(0xFF5A130B),
-    outline = Color(0xFF647F89),
-    outlineVariant = Color(0xFFB7CBD2),
-    surfaceBright = Color(0xFFFFFFFF),
-    surfaceDim = Color(0xFFCBDDE3),
-    surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFE3EEF2),
-    surfaceContainer = Color(0xFFD8E6EB),
-    surfaceContainerHigh = Color(0xFFCBDDE3),
-    surfaceContainerHighest = Color(0xFFBED3DA),
+/** The lettering of the ring, at its narrowest and heaviest. */
+@OptIn(ExperimentalTextApi::class)
+private val SAIRA = FontFamily(
+    Font(
+        R.font.saira,
+        FontWeight.Black,
+        variationSettings = FontVariation.Settings(FontVariation.weight(900), FontVariation.width(50f)),
+    ),
 )
 
 /** Medium at least, because some phones draw the normal weight as hairlines. */
 private val TYPOGRAPHY = Typography().run {
+    fun TextStyle.big(size: Int, line: Int) = copy(
+        fontFamily = SAIRA, fontWeight = FontWeight.Black, fontSize = size.sp, lineHeight = line.sp, letterSpacing = 0.sp,
+    )
+
     fun TextStyle.with(size: Int, line: Int, weight: FontWeight) =
         copy(fontSize = size.sp, lineHeight = line.sp, fontWeight = weight, letterSpacing = 0.sp)
     copy(
-        displayLarge = displayLarge.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.sp),
-        displayMedium = displayMedium.with(72, 80, FontWeight.Bold).copy(fontFeatureSettings = "tnum"),
-        displaySmall = displaySmall.with(44, 50, FontWeight.Bold),
-        headlineLarge = headlineLarge.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.sp),
-        headlineMedium = headlineMedium.with(28, 34, FontWeight.Bold),
-        headlineSmall = headlineSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.sp),
-        titleLarge = titleLarge.with(22, 28, FontWeight.Bold),
+        displayLarge = displayLarge.big(152, 150),
+        displayMedium = displayMedium.big(128, 116).copy(fontFeatureSettings = "tnum"),
+        displaySmall = displaySmall.big(84, 80),
+        headlineLarge = headlineLarge.big(50, 50),
+        headlineMedium = headlineMedium.big(38, 40),
+        headlineSmall = headlineSmall.big(38, 36),
+        titleLarge = titleLarge.big(30, 32),
         titleMedium = titleMedium.with(16, 22, FontWeight.Bold),
         titleSmall = titleSmall.with(14, 20, FontWeight.Bold),
-        bodyLarge = bodyLarge.with(16, 22, FontWeight.Medium),
+        bodyLarge = bodyLarge.with(16, 23, FontWeight.Medium),
         bodyMedium = bodyMedium.with(14, 20, FontWeight.Medium),
         bodySmall = bodySmall.with(12, 16, FontWeight.Medium),
-        labelLarge = labelLarge.with(14, 20, FontWeight.Bold),
+        labelLarge = labelLarge.with(15, 20, FontWeight.Bold),
         labelMedium = labelMedium.with(12, 16, FontWeight.Bold),
         labelSmall = labelSmall.with(11, 16, FontWeight.Bold),
     )
@@ -116,7 +108,10 @@ private val TYPOGRAPHY = Typography().run {
 
 @Composable
 fun FlickCastTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) DARK else LIGHT, typography = TYPOGRAPHY) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface, content = content)
+    // The app speaks only English, which phones set to Arabic or Hebrew would show from right to left.
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        MaterialTheme(colorScheme = COLORS, typography = TYPOGRAPHY) {
+            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface, content = content)
+        }
     }
 }

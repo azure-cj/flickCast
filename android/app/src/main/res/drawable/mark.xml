@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A phone tipped forward, casting. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="54dp"
+    android:height="54dp"
+    android:viewportWidth="54"
+    android:viewportHeight="54">
+    <group
+        android:pivotX="18"
+        android:pivotY="30"
+        android:rotation="-18">
+        <path
+            android:pathData="M13,13h10l4,4v23l-4,4H13l-4,-4V17z"
+            android:strokeWidth="3.6"
+            android:strokeColor="#000000" />
+    </group>
+    <path
+        android:pathData="M30,18.5l5.5,4 1.5,7M33,9.5l9.5,6.5 3,12"
+        android:strokeWidth="3.6"
+        android:strokeColor="#FFFFFF" />
+</vector>

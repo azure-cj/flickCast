@@ -64,6 +64,23 @@ class LaptopTest {
     }
 
     @Test
+    fun `says what a flick opens only if it is not the usual`() {
+        assertEquals("", Wish().query)
+        assertEquals("?opens=phone", Wish(ring = false, windows = false).query)
+        assertEquals("?windows=no&facts=no", Wish(windows = false, facts = false).query)
+        serve(answer = """{"ok": true, "message": "Fine.", "state": "playing"}""")
+        laptop().send(Ask.TOGGLE, Wish(ring = false).query)
+        assertEquals("POST /toggle?opens=phone", seen.last().substringBefore(" HTTP"))
+    }
+
+    @Test
+    fun `says so if the laptop does not know the choice yet`() {
+        serve(answer = """{"ok": false, "message": "Unknown address. Use /toggle or /stop."}""")
+        assertTrue("too old" in laptop().send(Ask.TOGGLE, Wish(windows = false).query).message)
+        assertFalse("too old" in laptop().send(Ask.TOGGLE).message)
+    }
+
+    @Test
     fun `passes on why the laptop refused`() {
         serve(answer = """{"ok": false, "message": "The TV is not connected."}""")
         assertEquals(Reply(false, "The TV is not connected."), laptop().send(Ask.TOGGLE))

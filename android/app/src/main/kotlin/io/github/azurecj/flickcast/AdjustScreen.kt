@@ -1,6 +1,7 @@
 package io.github.azurecj.flickcast
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,18 +10,19 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -29,7 +31,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -41,7 +48,7 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 
 @Composable
-fun AdjustScreen(state: State, app: App, onBack: () -> Unit) {
+fun AdjustScreen(state: State, app: App, onOpens: () -> Unit, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     ScrollingColumn(topPadding = 0.dp, Arrangement.spacedBy(26.dp)) {
         TopBar("Adjust flicks", onBack)
@@ -51,8 +58,11 @@ fun AdjustScreen(state: State, app: App, onBack: () -> Unit) {
             ResultPanel {
                 Heading("No settings from this recording")
                 Note(problem)
-                OutlinedButton(app.recorder::dismissResult) { Text("OK") }
+                OutlinedButton(app.recorder::dismissResult, shape = BLOCK) { Text("OK") }
             }
+        }
+        ActionGroup {
+            ActionRow(WHAT_OPENS, if (state.wish.ring) "Choose first" else "This phone", "Change", onClick = onOpens)
         }
         Strength(state.thresholds, app)
         Recordings(state, app)
@@ -63,10 +73,10 @@ fun AdjustScreen(state: State, app: App, onBack: () -> Unit) {
 @Composable
 private fun ResultPanel(content: @Composable ColumnScope.() -> Unit) = Surface(
     Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
-    shape = RoundedCornerShape(20.dp),
-    color = MaterialTheme.colorScheme.surfaceContainerLow,
+    shape = ROW,
+    color = PANEL,
 ) {
-    Column(Modifier.padding(16.dp), Arrangement.spacedBy(10.dp), content = content)
+    Column(Modifier.padding(horizontal = 18.dp, vertical = 16.dp), Arrangement.spacedBy(10.dp), content = content)
 }
 
 @Composable
@@ -101,11 +111,11 @@ private fun SuggestionPanel(suggestion: Suggestion, current: Thresholds, app: Ap
     if (different) {
         Row(Modifier.padding(top = 4.dp), Arrangement.spacedBy(8.dp)) {
             val half = Modifier.weight(1f).heightIn(min = 48.dp)
-            Button({ app.setThresholds(suggestion.thresholds) }, half) { Text("Use new") }
-            OutlinedButton(app.recorder::dismissResult, half) { Text("Keep old") }
+            Button({ app.setThresholds(suggestion.thresholds) }, half, shape = BLOCK) { Text("Use new") }
+            OutlinedButton(app.recorder::dismissResult, half, shape = BLOCK) { Text("Keep old") }
         }
     } else {
-        OutlinedButton(app.recorder::dismissResult) { Text("OK") }
+        OutlinedButton(app.recorder::dismissResult, shape = BLOCK) { Text("OK") }
     }
 }
 
@@ -127,20 +137,28 @@ private fun TableRow(name: String, now: String, new: String) = Row(
 private fun Strength(limits: Thresholds, app: App) = Column {
     var strength by remember(limits) { mutableFloatStateOf(limits.peakRotation.toFloat()) }
     val shown = strength.toDouble().show(1)
-    Row(Modifier.fillMaxWidth()) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Heading("How hard to flick", Modifier.weight(1f))
-        Text(shown, style = MaterialTheme.typography.titleMedium)
+        Text(shown, style = MaterialTheme.typography.titleLarge)
     }
-    Slider(
-        value = strength,
-        onValueChange = { strength = (it * 2).roundToInt() / 2f },
-        onValueChangeFinished = { app.setThresholds(limits.withPeak(strength.toDouble())) },
-        valueRange = PEAKS.start.toFloat()..PEAKS.endInclusive.toFloat(),
-        modifier = Modifier.semantics {
-            contentDescription = "How hard to flick"
-            stateDescription = "$shown of 15"
-        },
-    )
+    val range = PEAKS.start.toFloat()..PEAKS.endInclusive.toFloat()
+    Box(contentAlignment = Alignment.Center) {
+        SliderDrawing((strength - range.start) / (range.endInclusive - range.start))
+        // Drawn by the line above. This one is for the finger and for screen readers.
+        val none = Color.Transparent
+        Slider(
+            value = strength,
+            onValueChange = { strength = (it * 2).roundToInt() / 2f },
+            onValueChangeFinished = { app.setThresholds(limits.withPeak(strength.toDouble())) },
+            valueRange = range,
+            colors = SliderDefaults.colors(none, none, none, none, none),
+            // Its own handle is 4 wide and the drawn one 30, so this makes them meet at the ends.
+            modifier = Modifier.padding(horizontal = 13.dp).semantics {
+                contentDescription = "How hard to flick"
+                stateDescription = "$shown of 15"
+            },
+        )
+    }
     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
         Note("Lighter")
         Note("Harder")
@@ -149,6 +167,19 @@ private fun Strength(limits: Thresholds, app: App) = Column {
         "For flicking forward. Go lighter if flicks are missed, harder if sharing starts by mistake.",
         Modifier.padding(top = 8.dp),
     )
+}
+
+@Composable
+private fun SliderDrawing(at: Float) = Canvas(Modifier.fillMaxWidth().height(36.dp)) {
+    val thumb = Size(30.dp.toPx(), size.height)
+    val x = (size.width - thumb.width) * at
+    val high = 8.dp.toPx()
+    translate(top = (size.height - high) / 2) {
+        val line = lean(Size(size.width, high), high)
+        drawPath(line, OFF)
+        clipRect(right = x + thumb.width / 2) { drawPath(line, ICE) }
+    }
+    translate(left = x) { drawPath(lean(thumb, thumb.height), Color.White) }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

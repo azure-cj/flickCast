@@ -154,7 +154,8 @@ class Caster(private val app: App) {
 
     private suspend fun exchange(ask: Ask, pairing: Pairing, home: Home): Reply {
         val laptop = laptopFor(pairing, home)
-        val reply = withContext(Dispatchers.IO) { laptop.send(ask) }
+        val query = if (ask == Ask.TOGGLE || ask == Ask.START) app.state.value.wish.query else ""
+        val reply = withContext(Dispatchers.IO) { laptop.send(ask, query) }
         if (laptop.trusted && pairing.gateway == null && home.gateway != null) {
             app.savePairing(pairing.copy(gateway = home.gateway))
         }

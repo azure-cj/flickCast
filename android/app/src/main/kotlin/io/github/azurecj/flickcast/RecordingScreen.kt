@@ -6,7 +6,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,7 +20,6 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LocalContentColor
@@ -84,7 +82,7 @@ fun RecordingScreen(cue: Cue, onCancel: () -> Unit) {
                     if (cue.total > 0) {
                         val move = if (cue.now) Move.FORWARD else Move.UPRIGHT
                         Image(
-                            remember(move, colors) { moveDrawing(move, colors, live = cue.now) },
+                            remember(move) { moveDrawing(move, live = cue.now) },
                             null,
                             Modifier.padding(bottom = 28.dp).size(drawingSize),
                         )
@@ -126,6 +124,7 @@ fun RecordingScreen(cue: Cue, onCancel: () -> Unit) {
                 OutlinedButton(
                     onCancel,
                     Modifier.widthIn(max = 600.dp).fillMaxWidth().heightIn(min = 56.dp),
+                    shape = BLOCK,
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = ink),
                     border = BorderStroke(1.5.dp, ink),
                 ) { Text("Cancel", style = MaterialTheme.typography.titleMedium) }
@@ -143,25 +142,24 @@ private fun Bars(done: Int, total: Int) = Row(
     val ink = LocalContentColor.current
     for (number in 1..total) {
         Box(
-            Modifier.weight(1f).height(10.dp).border(2.dp, ink, CircleShape)
-                .background(if (number <= done) ink else Color.Transparent, CircleShape),
+            Modifier.weight(1f).height(10.dp).border(2.dp, ink, BLOCK)
+                .background(if (number <= done) ink else Color.Transparent, BLOCK),
         )
     }
 }
 
-/** The amber screen is light in both themes, so the clock on it has to be dark. */
+/** White is hard to read on ember, so the clock on it has to be dark. */
 @Composable
 private fun DarkBarIcons() {
     val window = LocalActivity.current?.window ?: return
     val view = LocalView.current
-    val dark = isSystemInDarkTheme()
-    DisposableEffect(window, dark) {
+    DisposableEffect(window) {
         val bars = WindowCompat.getInsetsController(window, view)
         fun lightBars(on: Boolean) {
             bars.isAppearanceLightStatusBars = on
             bars.isAppearanceLightNavigationBars = on
         }
         lightBars(true)
-        onDispose { lightBars(!dark) }
+        onDispose { lightBars(false) }
     }
 }

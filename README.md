@@ -66,6 +66,10 @@ This starts the listener now and at every login, without a window. It also adds 
 
 The app's **Connection** page then tests everything without showing the phone. Tap **Start** to open the ring. Then try a flick: hold the phone upright, facing you, and tip its top edge sharply away from you.
 
+### Updating
+
+Update both sides together. Install the new app over the old one, and on the laptop run `git pull` and then `install.ps1` as above, which also restarts the listener.
+
 ## The ring
 
 | Flick | In the ring | While something fills the screen |
@@ -80,11 +84,18 @@ For a flick to the side, tip the top edge left or right, or turn your forearm so
 
 On the laptop itself, the arrow keys, Enter and Escape do the same, and so does a click on a card. Next to the cards the ring shows the time, both batteries, the Wi-Fi and what is playing. The long opening plays when the ring hasn't been open for half an hour. A flick skips it.
 
-A browser counts as one window, whatever tabs it has. The ring itself is drawn by Microsoft Edge, which waits out of sight so that the ring opens at once. The page it shows loads nothing from the internet. Its lettering, [Saira](https://github.com/google/fonts/tree/main/ofl/saira), comes with flickCast under the [SIL Open Font License](laptop/page/OFL.txt).
+A browser counts as one window, whatever tabs it has. The ring itself is drawn by Microsoft Edge, which waits out of sight so that the ring opens at once. The page it shows loads nothing from the internet. Its lettering, [Saira](https://github.com/google/fonts/tree/main/ofl/saira), which the app uses too, comes with flickCast under the [SIL Open Font License](laptop/page/OFL.txt).
 
-### Showing the phone right away
+### What a flick opens
 
-With `flick_opens = phone` in `config.ini` there is no ring. A flick forward shows the phone, and the next one stops it. In between, flicks to the left and right go through Windows' Alt+Tab list, and the highlighted window opens 1.5 seconds after the last one. `pick_after_seconds` changes that pause. Windows doesn't let other programs press keys while one that runs as administrator is in front, or while the laptop is locked.
+In the app, tap **Adjust**, then **Change** next to **What a flick opens**:
+
+- **Choose first** opens the ring. Under **Also show** you can leave out the laptop's windows, so that only the phone and Close are in it, or the time, the batteries, the Wi-Fi and what is playing next to them. A ring that is already open stays as it is.
+- **This phone** shows the phone right away, without a ring.
+
+`flick_opens = phone` in `config.ini` also turns the ring off, whatever the app says.
+
+Without the ring, a flick forward shows the phone, and the next one stops it. In between, flicks to the left and right go through Windows' Alt+Tab list, and the highlighted window opens 1.5 seconds after the last one. `pick_after_seconds` changes that pause. Windows doesn't let other programs press keys while one that runs as administrator is in front, or while the laptop is locked.
 
 ## Tuning
 
@@ -132,7 +143,7 @@ When a flick fails, the phone shows why, and its notification has the full text.
 | "This phone's address changed" | Turn the phone's Wi-Fi off and on, which can bring the old address back. If it doesn't, plug the phone in, then run `pair` and `install.ps1` again. To stop this happening, reserve the address in the router. |
 | Flicks only work while the app is open, or stop after a while | The phone froze or closed the app. Do everything under **Finish setting up** in the app. On Infinix, Tecno and itel phones that includes the button on the home screen, and the auto-start list in **Phone Master**. If the phone closes the app anyway, it comes back within minutes of using the phone. |
 | flickCast isn't in the list of recent apps | That is on purpose, because swiping it away there would stop flicks. To stop them yourself, turn them off in the app. |
-| A flick shows the phone right away, without the ring | Edge is missing or didn't start. `logs/listener.log` says why. |
+| A flick shows the phone right away, without the ring | Look at **What a flick opens** in the app, under **Adjust**. If it says **Choose first**, either `config.ini` has `flick_opens = phone`, or Edge is missing or didn't start, and then `logs/listener.log` says why. |
 | A card shows only an icon | That window is minimised, or didn't answer in time. It opens as usual. |
 | "The TV is not connected" | This appears with `screen = tv`. Turn the TV on, pick the right HDMI input, and set Win+P to Extend. |
 | The sound comes from the laptop, not the TV | Choose the TV as the output device in Windows sound settings. |
@@ -157,12 +168,12 @@ python laptop\listener.py serve --local-test
 In another window, with the token from `config.ini`:
 
 ```powershell
-curl.exe -X POST -H "Authorization: Bearer YOUR_TOKEN" http://127.0.0.1:8765/toggle
+curl.exe -X POST -H "Authorization: Bearer YOUR_TOKEN" "http://127.0.0.1:8765/toggle"
 ```
 
 Afterwards, press Ctrl+C in the first window and run `Start-ScheduledTask flickCast`.
 
-`/start`, `/stop`, `/next`, `/previous`, `GET /status` and `GET /check` work the same way. `python tests\run_all.py` runs the automated tests. They need Windows, but no phone or TV. GitHub builds and tests the app on every push.
+`/start`, `/stop`, `/next`, `/previous`, `GET /status` and `GET /check` work the same way. After `/toggle` or `/start`, `?opens=phone` leaves out the ring, and `?windows=no&facts=no` shows less in it. `python tests\run_all.py` runs the automated tests. They need Windows, but no phone or TV. GitHub builds and tests the app on every push.
 
 ## Security
 

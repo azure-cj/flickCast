@@ -53,6 +53,7 @@ data class State(
     val pairing: Pairing? = null,
     val enabled: Boolean = true,
     val thresholds: Thresholds = Thresholds(),
+    val wish: Wish = Wish(),
     val home: Home? = null,
     /** On any Wi-Fi, the laptop's or not. */
     val onWifi: Boolean = false,
@@ -143,6 +144,20 @@ class App : Application() {
         state.update { it.copy(thresholds = limits, suggestion = null) }
         note("New settings: ${limits.toJson()}")
     }
+
+    fun setWish(wish: Wish) {
+        prefs.edit {
+            putBoolean("opens_ring", wish.ring)
+            putBoolean("ring_windows", wish.windows)
+            putBoolean("ring_facts", wish.facts)
+        }
+        state.update { it.copy(wish = wish) }
+    }
+
+    /** When the app was last on the screen, for its opening. */
+    var lastSeen: Long
+        get() = prefs.getLong("last_seen", 0)
+        set(at) = prefs.edit { putLong("last_seen", at) }
 
     /** Starts the service if the phone is paired and flicks are switched on. */
     fun startWatching() {
@@ -250,6 +265,11 @@ class App : Application() {
         enabled = prefs.getBoolean("enabled", true),
         thresholds = prefs.getString("thresholds", null)?.let { runCatching { thresholdsFromJson(it) }.getOrNull() }
             ?: Thresholds(),
+        wish = Wish(
+            ring = prefs.getBoolean("opens_ring", true),
+            windows = prefs.getBoolean("ring_windows", true),
+            facts = prefs.getBoolean("ring_facts", true),
+        ),
     )
 
     private companion object {

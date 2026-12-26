@@ -13,5 +13,5 @@
         android:background="@drawable/home_button"
         android:importantForAccessibility="no"
         android:padding="8dp"
-        android:src="@drawable/ic_notification" />
+        android:src="@drawable/mark" />
 </FrameLayout>

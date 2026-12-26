@@ -1,13 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="icon_background">#0B3D4C</color>
-    <!-- The same as "surface" in Theme.kt, so that the app doesn't flash while it opens. -->
-    <color name="window_background">#F3F8FA</color>
+    <color name="icon_background">#FF3A0D</color>
     <string name="home_button">Open flickCast</string>
     <string name="home_button_description">Opens flickCast and keeps it running.</string>
-    <style name="Theme.FlickCast" parent="android:Theme.DeviceDefault.DayNight">
-        <item name="android:windowActionBar">false</item>
-        <item name="android:windowNoTitle">true</item>
-        <item name="android:windowBackground">@color/window_background</item>
+    <!-- Black like the first page, so that the app doesn't flash while it opens. -->
+    <style name="Theme.FlickCast" parent="android:Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowBackground">@android:color/black</item>
     </style>
 </resources>

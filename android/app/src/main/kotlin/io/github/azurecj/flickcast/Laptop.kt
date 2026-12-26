@@ -129,7 +129,8 @@ class Laptop(
     var trusted = false
         private set
 
-    fun send(ask: Ask): Reply = try {
+    /** [query] goes behind the path, for what a flick should open. See Wish. */
+    fun send(ask: Ask, query: String = ""): Reply = try {
         if (!trusted && !provesItself()) {
             Reply(
                 false,
@@ -137,10 +138,11 @@ class Laptop(
                 onPhone = addressChanged() != null,
             )
         } else {
-            val answer = request(ask.method, ask.path, withToken = true)
+            val answer = request(ask.method, ask.path + query, withToken = true)
+            val message = answer.optString("message").ifEmpty { "The laptop gave no reason." }
             Reply(
                 answer.optBoolean("ok"),
-                answer.optString("message").ifEmpty { "The laptop gave no reason." },
+                if (query.isNotEmpty() && message.startsWith("Unknown address")) TOO_OLD else message,
                 showing = when (answer.optString("state")) {
                     "playing" -> when (answer.optString("ring")) {
                         "open" -> Showing.RING
@@ -216,5 +218,7 @@ class Laptop(
         /** The laptop may need a while to reconnect to the phone first. */
         const val ANSWER_MS = 30_000
         const val MAX_ANSWER = 64 * 1024
+        const val TOO_OLD =
+            "flickCast on the laptop is too old for your choice under What a flick opens. Run git pull there, then install.ps1."
     }
 }
