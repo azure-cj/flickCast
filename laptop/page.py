@@ -203,7 +203,9 @@ class Page:
             self._proc = self._window = self._orders = None
             self._ending[self._folder] = proc
             self._news.notify_all()
-        log.info("The ring's window is gone")
+        code = proc.poll()
+        log.info("The ring's window is gone (%s, Edge %s)", "it was showing" if was_showing else "out of sight",
+                 "still runs" if code is None else f"ended with code {code:#x}")
         proc.kill()
         self.on_gone(was_showing)
 

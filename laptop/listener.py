@@ -122,6 +122,7 @@ class Caster:
         self.screen_check_seconds = 2.0
         self.dark_check_seconds = 1.0
         self._session = 0
+        self._page_problem = None
 
     @property
     def state(self):
@@ -292,11 +293,16 @@ class Caster:
 
     def prepare_ring(self):
         """Open the ring's window out of sight, so that a flick doesn't have to wait for it."""
-        if self.ring:
-            try:
-                self.ring.page.start()
-            except PageError as err:
-                log.warning("%s", err)
+        if not self.ring:
+            return
+        problem = None
+        try:
+            self.ring.page.start()
+        except PageError as err:
+            problem = str(err)
+        if problem and problem != self._page_problem:  # this is tried again every minute
+            log.warning("%s", problem)
+        self._page_problem = problem
 
     def _show_phone(self, from_phone, covered=False):
         began = time.monotonic()
@@ -410,6 +416,8 @@ class Caster:
                     if up != was_up:
                         log.info("Phone is %s", "connected" if up else "not reachable over adb")
                     was_up = up
+            if not self._lock.locked() and self.state == "stopped":
+                self.prepare_ring()  # something may have ended Edge
             time.sleep(interval)
 
 

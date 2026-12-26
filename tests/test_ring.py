@@ -438,6 +438,18 @@ class RingFlickCase(ListenerCase):
         self.assertEqual(self.flick("/next")[2], "Next window.")
         self.assertEqual(self.flick()[1], "stopped")
 
+    def test_the_waiting_window_is_opened_again(self):
+        self.build_ring()
+        self.ring.page.problem = "No Edge."
+        with self.assertLogs("flickcast", "WARNING") as logs:
+            self.caster.adb.refresh = lambda: True  # the fake one takes its time
+            threading.Thread(target=self.caster.keep_connected, args=(0.05,), daemon=True).start()
+            time.sleep(1)
+        self.assertEqual(len([line for line in logs.output if "No Edge" in line]), 1)
+        self.ring.page.problem, self.ring.page.starts = None, 0
+        time.sleep(0.5)
+        self.assertGreater(self.ring.page.starts, 0)
+
     def test_a_dark_phone_opens_nothing(self):
         self.build_ring({"wake": "Asleep"})
         self.assertEqual(self.flick()[:2], (409, "stopped"))
