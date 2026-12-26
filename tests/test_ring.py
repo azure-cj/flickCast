@@ -165,6 +165,20 @@ class RingCase(unittest.TestCase):
         json.dumps(cards)
         self.assertEqual(self.page.did(), ["open", "start", "(appear)"])
 
+    def test_shows_less_if_the_app_says_so(self):
+        self.ring.open(SCREEN, windows=False, facts=False)
+        self.assertEqual(self.names(), ["Your phone", "Close"])
+        self.assertEqual(self.desk.looks, [[]])  # no pictures of windows either
+        self.ring.zoom_in()
+        self.ring.step_aside()
+        self.ring.come_back()
+        self.assertEqual(self.names(), ["Your phone", "Close"])
+        self.assertEqual({str(more) for do, more in self.page.orders if do == "around"}, {"{'clock': False}"})
+        self.ring.close()
+        self.ring.open(SCREEN)
+        self.assertEqual(len(self.names()), 5)
+        self.assertNotIn("clock", self.page.last("around"))
+
     def test_the_whole_opening_plays_only_after_a_while(self):
         seen = []
         for ago in (None, 5, ring.LONG_AGO + 5):
@@ -437,6 +451,22 @@ class RingFlickCase(ListenerCase):
         self.assertEqual(self.call("/check", "GET")[0], 200)
         self.assertEqual(self.flick("/next")[2], "Next window.")
         self.assertEqual(self.flick()[1], "stopped")
+
+    def test_the_app_says_what_a_flick_opens(self):
+        self.build_ring()
+        self.assertEqual(self.flick("/toggle?opens=phone")[:2], (200, "playing"))
+        self.assertTrue(self.player.is_running())
+        self.assertNotIn("ring", self.call("/status", "GET")[1])
+        self.assertEqual(self.flick("/next")[2], "Next window.")
+        self.assertEqual(self.flick("/toggle?opens=phone")[1:], ("stopped", "Stopped."))
+        self.assertEqual(self.flick("/start?windows=no&facts=no")[:2], (200, "playing"))
+        self.assertEqual([c.kind for c in self.ring.cards], ["phone", "close"])
+        self.assertEqual(self.flick("/toggle?opens=phone")[:2], (200, "playing"))  # opens the card in front
+        self.assertEqual((self.ring.mode, self.player.is_running()), ("item", True))
+        self.flick("/stop")
+        self.flick("/start?facts=no&something=else")
+        self.assertEqual(len(self.ring.cards), 4)
+        self.assertEqual(self.ring.page.last("around"), {"clock": False})
 
     def test_the_waiting_window_is_opened_again(self):
         self.build_ring()

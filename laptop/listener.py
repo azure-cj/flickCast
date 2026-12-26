@@ -27,6 +27,7 @@ from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qsl
 
 import displays
 from adb import Adb, AdbError
@@ -136,9 +137,10 @@ class Caster:
         # The mirror can end by itself or be closed on the laptop, and then the ring around it is over too.
         return self.ring.mode == "ring" or self.ring.front.kind != "phone" or self._lock.locked() or self.player.is_running()
 
-    def handle(self, action, from_phone=True, by_hand=False):
+    def handle(self, action, from_phone=True, by_hand=False, wish=()):
         """Do 'toggle', 'start' or 'stop' and return a message for the phone.
-        by_hand: someone at the laptop asks for it, so the phone doesn't matter."""
+        by_hand: someone at the laptop asks for it, so the phone doesn't matter.
+        wish: what to open, as set in the app: opens=phone for no ring, windows=no or facts=no for less in it."""
         choosing = self.choosing  # before the lock, which counts as being busy with it
         if not self._lock.acquire(blocking=False):
             raise ToggleError(409, "Still working on the last flick.")
@@ -157,7 +159,7 @@ class Caster:
             elif action == "start":
                 if running:
                     return "Already showing."
-                message = self._start(from_phone)
+                message = self._start(from_phone, dict(wish))
             else:
                 if not running:
                     return "Already stopped."
@@ -200,15 +202,15 @@ class Caster:
             raise ToggleError(502, str(err)) from err
         return "The laptop can show this phone."
 
-    def _start(self, from_phone):
-        if self.ring:
+    def _start(self, from_phone, wish):
+        if self.ring and wish.get("opens") != "phone":
             try:
-                return self._open_ring(from_phone)
+                return self._open_ring(from_phone, wish)
             except PageError as err:
                 log.warning("%s Showing the phone instead.", err)
         return self._show_phone(from_phone)
 
-    def _open_ring(self, from_phone):
+    def _open_ring(self, from_phone, wish):
         try:
             screen = displays.pick_screen(self.find_displays(), self.screen)
         except displays.DisplayError as err:
@@ -216,7 +218,8 @@ class Caster:
         began = time.monotonic()
         # Both take a moment, so the ring gets ready while the phone is asked.
         with ThreadPoolExecutor(1) as pool:
-            self.ring.open(screen, pool.submit(self._refuse_from_a_dark_phone).result)
+            self.ring.open(screen, pool.submit(self._refuse_from_a_dark_phone).result,
+                           windows=wish.get("windows") != "no", facts=wish.get("facts") != "no")
         self.watch_screen()
         threading.Thread(target=self._look_at_phone, args=(from_phone,), daemon=True).start()
         log.info("Ring with %d cards on %s after %.1f s", len(self.ring.cards), screen.name, time.monotonic() - began)
@@ -434,7 +437,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         caster = self.server.caster
-        actions = {name: partial(caster.handle, name, self._from_phone()) for name in ("toggle", "start", "stop")}
+        wish = parse_qsl(self.path.partition("?")[2])
+        actions = {name: partial(caster.handle, name, self._from_phone(), wish=wish) for name in ("toggle", "start", "stop")}
         actions["next"] = partial(caster.move, forward=True)
         actions["previous"] = partial(caster.move, forward=False)
         self._do(actions)
@@ -446,7 +450,7 @@ class Handler(BaseHTTPRequestHandler):
         """Do what the address asks for, and tell the phone how it went."""
         if not self._allowed():
             return
-        action = self.path[1:]
+        action = self.path[1:].partition("?")[0]
         if action not in actions:
             self._reply(404, False, UNKNOWN_ADDRESS)
             return

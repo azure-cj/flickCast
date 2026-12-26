@@ -19,6 +19,7 @@ AROUND_SECONDS = 5  # how often to look at what is playing, and
 SLOW_SECONDS = 60  # at the batteries and the Wi-Fi
 FADE_IN, FADE_OUT, CROSS_FADE = 0.3, 0.4, 0.14
 NO_ANSWER = "The ring's window did not answer."
+ANSWER_SECONDS = 8  # it needs one, but several if the window is new and a game keeps the laptop busy
 SETTLE_SECONDS = 0.15  # a window needs this to draw itself in its new size
 
 
@@ -65,6 +66,7 @@ class Ring:
         self._was_in_front = None
         self._pictures = 0
         self._visit = 0
+        self._windows = self._facts = True
 
     @property
     def is_open(self):
@@ -81,23 +83,24 @@ class Ring:
 
     # --- opening and closing ---
 
-    def open(self, screen, permit=lambda: None):
+    def open(self, screen, permit=lambda: None, windows=True, facts=True):
         """Show the ring on a screen. Raises PageError if its window can't be opened. permit: called
-        when everything is ready but nothing can be seen yet, and stops it by raising something."""
+        when everything is ready but nothing can be seen yet, and stops it by raising something.
+        windows, facts: whether it has the laptop's windows, and the time and the batteries around them."""
         with self._lock:
             self.page.start()
-            self.screen = screen
+            self.screen, self._windows, self._facts = screen, windows, facts
             in_front = self.desk.in_front()
             self._was_in_front = in_front if in_front != self.page.window else None
             self.page.forget()
             self.page.cover(screen)
             self.cards = [Card("phone", "phone", "Your phone", "Phone screen")]
-            self.cards += self._window_cards(self.desk.in_order(self._own()))
+            self.cards += self._window_cards(self._open_now())
             self.cards += [Card("close", "close", "Close")]
             self.at, self.mode, self.problem = 0, "ring", ""
             self._visit += 1
             self._show_around({**self.look_around.last, "playing": None})  # that one is old by now
-            if not self.page.done(self.page.send("open", cards=self._for_page(), at=0), 3):
+            if not self.page.done(self.page.send("open", cards=self._for_page(), at=0), ANSWER_SECONDS):
                 self.mode = "off"
                 self.page.stop()
                 self._forget()
@@ -113,7 +116,8 @@ class Ring:
             self._full = self._opened_at - self._closed_at > LONG_AGO
             self.page.send("start", full=self._full)
             self.page.appear(FADE_IN)
-            threading.Thread(target=self._keep_looking, args=(self._visit,), daemon=True).start()
+            if facts:
+                threading.Thread(target=self._keep_looking, args=(self._visit,), daemon=True).start()
 
     def close(self):
         """Put everything away."""
@@ -242,6 +246,9 @@ class Ring:
     def _own(self):
         return {self.page.window, self.mirror()}
 
+    def _open_now(self):
+        return self.desk.in_order(self._own()) if self._windows else []
+
     def _for_page(self):
         return [card.for_page() for card in self.cards]
 
@@ -280,7 +287,7 @@ class Ring:
     def _refresh(self):
         """Windows can have come and gone. Those that are still there keep their places."""
         front = self.front
-        open_now = self.desk.in_order(self._own())
+        open_now = self._open_now()
         known = {card.window.hwnd: card for card in self.cards if card.window}
         if front.window and front.window.hwnd in open_now:
             self._look(front, self._look_at([front.window.hwnd])[0])
@@ -306,7 +313,7 @@ class Ring:
     # --- what is around them ---
 
     def _show_around(self, facts):
-        self.page.send("around", **facts)
+        self.page.send("around", **(facts if self._facts else {"clock": False}))
 
     def _keep_looking(self, visit):
         """Keep the batteries, the Wi-Fi and what is playing right, for as long as the ring is open."""

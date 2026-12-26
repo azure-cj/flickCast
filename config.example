@@ -19,9 +19,10 @@ port = 8765
 # or removed. "tv" is the monitor on HDMI.
 screen = laptop
 # What a flick opens. "ring" shows the laptop's open windows and the phone in a ring,
-# to choose from with flicks. "phone" shows the phone right away.
+# to choose from with flicks, or what the app says under "What a flick opens".
+# "phone" shows the phone right away, whatever the app says.
 flick_opens = ring
-# Only with "phone": after the last flick to the left or right, the highlighted
+# Only while the phone shows without a ring: after the last flick to the left or right, the highlighted
 # window opens this many seconds later.
 pick_after_seconds = 1.5
 # Shortest time between starting and stopping. The app also ignores flicks for
