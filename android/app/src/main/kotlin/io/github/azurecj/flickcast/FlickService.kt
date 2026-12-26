@@ -13,7 +13,6 @@ import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
-import android.os.PowerManager
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
@@ -50,7 +49,7 @@ class FlickService : Service() {
             IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_SCREEN_OFF) },
             RECEIVER_NOT_EXPORTED,
         )
-        app.state.update { it.copy(screenOn = getSystemService(PowerManager::class.java).isInteractive) }
+        app.checkScreen()
         scope.launch {
             app.state.map { if (it.listening) it.thresholds else null }.distinctUntilChanged().collect(::listen)
         }

@@ -10,7 +10,10 @@ import android.widget.RemoteViews
 /**
  * The button on the home screen. It only opens the app, but having it there keeps flicks working:
  * Infinix, Tecno and itel phones freeze an app seconds after it leaves the screen, even one with a
- * foreground service, and don't let it start again by itself. They leave apps with a widget alone.
+ * foreground service, and don't let it start again by itself. An app with a widget may be started,
+ * and is only frozen for up to three seconds while another app opens.
+ *
+ * Android calls this every half hour, which is one more way back if the phone closed the app.
  */
 class HomeButton : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {

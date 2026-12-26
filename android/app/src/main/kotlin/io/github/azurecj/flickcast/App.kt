@@ -161,7 +161,14 @@ class App : Application() {
 
     /** Starts the service again if the phone has closed it. */
     fun keepWatching() {
+        checkScreen()
         if (!watching) startWatching()
+    }
+
+    /** A phone that freezes apps could also keep the news from them that the screen went on. */
+    fun checkScreen() {
+        val on = getSystemService(PowerManager::class.java).isInteractive
+        state.update { it.copy(screenOn = on) }
     }
 
     /** What the user may have changed in the settings. */
