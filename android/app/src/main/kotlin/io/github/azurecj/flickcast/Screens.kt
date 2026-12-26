@@ -82,6 +82,7 @@ class Requests(
     val notifications: () -> Unit,
     val background: () -> Unit,
     val autoStart: () -> Unit,
+    val button: () -> Unit,
     /** Opens a page of the settings, such as Settings.ACTION_WIFI_SETTINGS. */
     val settings: (String) -> Unit,
 )
@@ -273,7 +274,7 @@ fun TopBar(title: String, onBack: () -> Unit) = Row(
 /** What Android still has to allow. Empty once it has. */
 @Composable
 fun ColumnScope.Setup(state: State, requests: Requests) {
-    val open = !state.canRunInBackground || state.suggestAutoStart || !state.canNotify
+    val open = !state.canRunInBackground || state.suggestAutoStart || state.suggestButton || !state.canNotify
     AnimatedVisibility(open && !(state.sharing && state.home != null)) {
         Column {
             Heading("Finish setting up", Modifier.padding(top = 20.dp, bottom = 8.dp))
@@ -283,6 +284,9 @@ fun ColumnScope.Setup(state: State, requests: Requests) {
                 }
                 AnimatedVisibility(state.suggestAutoStart) {
                     ActionRow("Start by itself", "Switch it on in the list", "Open list", onClick = requests.autoStart)
+                }
+                AnimatedVisibility(state.suggestButton) {
+                    ActionRow("Home screen button", "Or this phone stops noticing flicks", "Add", onClick = requests.button)
                 }
                 AnimatedVisibility(!state.canNotify) {
                     ActionRow("Notifications", "So you see why a flick failed", "Allow", onClick = requests.notifications)

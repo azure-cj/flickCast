@@ -44,6 +44,7 @@ class FlickService : Service() {
                 .apply { setShowBadge(false) },
         )
         app.note("Service started")
+        app.watching = true
         registerReceiver(
             screen,
             IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_SCREEN_OFF) },
@@ -147,6 +148,7 @@ class FlickService : Service() {
         getSystemService(NotificationManager::class.java).cancel(ID)
         feed?.stop()
         unregisterReceiver(screen)
+        app.watching = false
         app.note("Service stopped")
         super.onDestroy()
     }
@@ -159,10 +161,15 @@ class FlickService : Service() {
     }
 }
 
-/** Starts the service again after the phone restarts and after an update of the app. */
+/** Starts the service again after the phone restarts, after an update, and after the phone closed it. */
 class StartReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action !in listOf(Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED)) return
-        (context.applicationContext as App).startWatching()
+        if (intent.action !in listOf(Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED, CHECK)) return
+        (context.applicationContext as App).keepWatching()
+    }
+
+    companion object {
+        /** The alarm that App.startWatching sets. */
+        const val CHECK = "io.github.azurecj.flickcast.CHECK"
     }
 }

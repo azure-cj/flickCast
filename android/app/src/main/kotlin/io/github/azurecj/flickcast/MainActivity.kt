@@ -44,6 +44,7 @@ class MainActivity : ComponentActivity() {
         },
         background = ::askForBackground,
         autoStart = { app.openAutoStart(this) },
+        button = { app.addButton() },
         settings = ::openSettings,
     )
 

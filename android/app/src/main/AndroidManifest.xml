@@ -27,8 +27,10 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.FlickCast">
 
+        <!-- Swiping it away in the list of recent apps would stop flicks on some phones. -->
         <activity
             android:name=".MainActivity"
+            android:excludeFromRecents="true"
             android:exported="true"
             android:launchMode="singleTask">
             <intent-filter>
@@ -53,6 +55,17 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".HomeButton"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/home_button" />
         </receiver>
 
         <!-- adb holds this permission, and apps can't get it. See SetupProvider. -->

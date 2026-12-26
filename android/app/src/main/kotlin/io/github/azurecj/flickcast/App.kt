@@ -1,14 +1,19 @@
 package io.github.azurecj.flickcast
 
 import android.app.Activity
+import android.app.AlarmManager
 import android.app.Application
 import android.app.ForegroundServiceStartNotAllowedException
 import android.app.NotificationManager
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Network
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import android.widget.Toast
@@ -70,6 +75,8 @@ data class State(
     val canRunInBackground: Boolean = true,
     /** Some phones have their own list of apps that may start by themselves. */
     val suggestAutoStart: Boolean = false,
+    /** They also stop apps that have nothing on the home screen. See HomeButton. */
+    val suggestButton: Boolean = false,
     val developerOptions: Boolean = true,
     val usbDebugging: Boolean = true,
 ) {
@@ -93,6 +100,9 @@ class App : Application() {
     val caster by lazy { Caster(this) }
     val recorder by lazy { Recorder(this) }
     val movement = RecentMovement()
+
+    /** Whether the service runs. */
+    var watching = false
 
     private val prefs by lazy { getSharedPreferences("flickcast", Context.MODE_PRIVATE) }
     private val logFile by lazy { File(filesDir, "flicks.log") }
@@ -130,7 +140,18 @@ class App : Application() {
     /** Starts the service if the phone is paired and flicks are switched on. */
     fun startWatching() {
         val now = state.value
-        if (now.pairing == null || !now.enabled) return
+        val alarms = getSystemService(AlarmManager::class.java)
+        val check = Intent(StartReceiver.CHECK, null, this, StartReceiver::class.java)
+            .let { PendingIntent.getBroadcast(this, 0, it, PendingIntent.FLAG_IMMUTABLE) }
+        if (now.pairing == null || !now.enabled) {
+            alarms.cancel(check)
+            return
+        }
+        // Some phones close the service to free memory and don't let Android start it again. A phone
+        // that sleeps isn't woken for this: the alarm then waits until the screen is on.
+        alarms.setInexactRepeating(
+            AlarmManager.ELAPSED_REALTIME, SystemClock.elapsedRealtime() + CHECK_EVERY_MS, CHECK_EVERY_MS, check,
+        )
         try {
             startForegroundService(Intent(this, FlickService::class.java))
         } catch (err: ForegroundServiceStartNotAllowedException) {
@@ -138,16 +159,35 @@ class App : Application() {
         }
     }
 
+    /** Starts the service again if the phone has closed it. */
+    fun keepWatching() {
+        if (!watching) startWatching()
+    }
+
     /** What the user may have changed in the settings. */
     fun checkSettings() = state.update {
         it.copy(
             canNotify = getSystemService(NotificationManager::class.java).areNotificationsEnabled(),
             canRunInBackground = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName),
-            suggestAutoStart = !prefs.getBoolean("auto_start_seen", false) &&
-                packageManager.resolveActivity(AUTO_START, PackageManager.ResolveInfoFlags.of(0)) != null,
+            suggestAutoStart = stopsApps && !prefs.getBoolean("auto_start_seen", false),
+            suggestButton = stopsApps && widgets.getAppWidgetIds(homeButton).isEmpty(),
             developerOptions = isOn(Settings.Global.DEVELOPMENT_SETTINGS_ENABLED),
             usbDebugging = isOn(Settings.Global.ADB_ENABLED),
         )
+    }
+
+    /** Infinix, Tecno and itel phones do. */
+    private val stopsApps by lazy {
+        packageManager.resolveActivity(AUTO_START, PackageManager.ResolveInfoFlags.of(0)) != null
+    }
+    private val widgets by lazy { AppWidgetManager.getInstance(this) }
+    private val homeButton by lazy { ComponentName(this, HomeButton::class.java) }
+
+    /** Asks to put the button on the home screen. */
+    fun addButton() {
+        if (widgets.requestPinAppWidget(homeButton, null, null)) return
+        val how = "Press and hold an empty place on the home screen, tap Widgets, and add flickCast."
+        Toast.makeText(this, how, Toast.LENGTH_LONG).show()
     }
 
     private fun isOn(setting: String) = Settings.Global.getInt(contentResolver, setting, 0) == 1
@@ -200,6 +240,7 @@ class App : Application() {
 
     private companion object {
         const val MAX_LOG = 200_000
+        const val CHECK_EVERY_MS = 5 * 60_000L
 
         /** Infinix, Tecno and itel. */
         val AUTO_START: Intent = Intent()

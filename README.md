@@ -52,7 +52,7 @@ If the phone asks what to use USB for, choose **File transfer**.
 
 On the phone, tick **Always allow from this computer** first, then tap **Allow**. If it asks a second time, do the same again.
 
-`pair` turns on wireless adb, saves the phone's address, and gives the app the laptop's address and the token. The app then opens on the phone. Allow what it asks for, or Android will close it after a while.
+`pair` turns on wireless adb, saves the phone's address, and gives the app the laptop's address and the token. The app then opens on the phone. Allow what it asks for, or Android will close it after a while. On Infinix, Tecno and itel phones it also asks to put a button on the home screen. Keep it there: these phones freeze an app a few seconds after it leaves the screen, unless it has a widget.
 
 Before pairing, the app shows these steps too.
 
@@ -125,7 +125,8 @@ When a flick fails, the phone shows why, and its notification has the full text.
 | "No answer from the laptop" | Wake the laptop and check that it is on the same Wi-Fi. If it is, run `install.ps1` again to restart the listener. |
 | "Waiting for Wi-Fi" while you are on it | The router or its addresses changed. Plug the phone in, then run `pair` and `install.ps1` again. |
 | "This phone's address changed" | Turn the phone's Wi-Fi off and on, which can bring the old address back. If it doesn't, plug the phone in, then run `pair` and `install.ps1` again. To stop this happening, reserve the address in the router. |
-| Flicks stop working after a while | Android closed the app. Allow the battery and auto-start requests in the app, and lock flickCast in the list of recent apps. On Infinix and Tecno, the auto-start list is in **Phone Master**. |
+| Flicks only work while the app is open, or stop after a while | The phone froze or closed the app. Do everything under **Finish setting up** in the app. On Infinix, Tecno and itel phones that includes the button on the home screen, and the auto-start list in **Phone Master**. If the phone closes the app anyway, it comes back within minutes of using the phone. |
+| flickCast isn't in the list of recent apps | That is on purpose, because swiping it away there would stop flicks. To stop them yourself, turn them off in the app. |
 | "The TV is not connected" | This appears with `screen = tv`. Turn the TV on, pick the right HDMI input, and set Win+P to Extend. |
 | The sound comes from the laptop, not the TV | Choose the TV as the output device in Windows sound settings. |
 | The picture stutters | In `scrcpy_args`, lower `--video-bit-rate` to `4M` or `--max-size` to `1280`. |
