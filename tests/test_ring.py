@@ -475,6 +475,16 @@ class RingFlickCase(ListenerCase):
         self.assertEqual(len(self.ring.cards), 4)
         self.assertEqual(self.ring.page.last("around"), {"clock": False})
 
+    def test_a_flick_right_after_a_stop_is_not_refused(self):
+        self.build_ring()
+        self.flick()
+        self.flick("/stop")
+        with self.caster._lock:  # a flick has it, or wants it at this moment
+            look = threading.Thread(target=self.caster._leave_the_ring, args=(self.caster._session,), daemon=True)
+            look.start()
+            look.join(3)
+            self.assertFalse(look.is_alive())
+
     def test_the_waiting_window_is_opened_again(self):
         self.build_ring()
         self.ring.page.problem = "No Edge."

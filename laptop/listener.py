@@ -358,8 +358,10 @@ class Caster:
 
     def _leave_the_ring(self, session):
         """The mirror ended by itself, so nobody comes back to the ring, which still holds pictures."""
+        if not self.ring or not self.ring.is_open:
+            return  # a flick at this moment would be refused for nothing
         with self._lock:
-            if self._session == session and self.ring and not self.player.is_running():
+            if self._session == session and not self.player.is_running():
                 self.ring.close()
 
     def _left_the_screen(self, shown):
