@@ -93,19 +93,17 @@ class Ring:
             in_front = self.desk.in_front()
             self._was_in_front = in_front if in_front != self.page.window else None
             self.page.forget()
-            self.page.cover(screen)
-            self.cards = [Card("phone", "phone", "Your phone", "Phone screen")]
-            self.cards += self._window_cards(self._open_now())
-            self.cards += [Card("close", "close", "Close")]
-            self.at, self.mode, self.problem = 0, "ring", ""
-            self._visit += 1
-            self._show_around({**self.look_around.last, "playing": None})  # that one is old by now
-            if not self.page.done(self.page.send("open", cards=self._for_page(), at=0), ANSWER_SECONDS):
-                self.mode = "off"
-                self.page.stop()
-                self._forget()
-                raise PageError(NO_ANSWER)
             try:
+                self.page.cover(screen)
+                self.cards = [Card("phone", "phone", "Your phone", "Phone screen")]
+                self.cards += self._window_cards(self._open_now())
+                self.cards += [Card("close", "close", "Close")]
+                self.at, self.mode, self.problem = 0, "ring", ""
+                self._visit += 1
+                self._show_around({**self.look_around.last, "playing": None})  # that one is old by now
+                if not self.page.done(self.page.send("open", cards=self._for_page(), at=0), ANSWER_SECONDS):
+                    self.page.stop()
+                    raise PageError(NO_ANSWER)
                 permit()
             except Exception:
                 self.mode = "off"

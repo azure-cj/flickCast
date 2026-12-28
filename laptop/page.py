@@ -31,10 +31,11 @@ FILES = {"": ("ring.html", "text/html; charset=utf-8"), "ring.css": ("ring.css",
 WINDOW_CLASS = "Chrome_WidgetWin_1"
 EDGE_KEY = r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe"
 
-GWL_EXSTYLE, WS_EX_LAYERED, LWA_ALPHA = -20, 0x80000, 2
+GWL_EXSTYLE, WS_EX_TOOLWINDOW, WS_EX_LAYERED, LWA_ALPHA = -20, 0x80, 0x80000, 2
 HWND_TOPMOST = -1
-SW_HIDE = 0
+SW_HIDE, SW_SHOWNOACTIVATE, SW_SHOWMINNOACTIVE = 0, 4, 7
 SWP_NOACTIVATE, SWP_SHOWWINDOW = 0x10, 0x40
+WM_NULL, SMTO_ABORTIFHUNG = 0, 2
 JOB_LIMITS, KILL_ON_CLOSE = 9, 0x2000
 
 _user32 = ctypes.WinDLL("user32", use_last_error=True)
@@ -50,9 +51,12 @@ _user32.SetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int, wintypes.LONG]
 _user32.SetLayeredWindowAttributes.argtypes = [wintypes.HWND, wintypes.COLORREF, ctypes.c_ubyte, wintypes.DWORD]
 _user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND] + [ctypes.c_int] * 4 + [wintypes.UINT]
 _user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+_user32.SendMessageTimeoutW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM,
+                                        wintypes.UINT, wintypes.UINT, ctypes.c_void_p]
 _user32.GetForegroundWindow.restype = wintypes.HWND
 _user32.IsWindow.argtypes = [wintypes.HWND]
 _user32.IsIconic.argtypes = [wintypes.HWND]
+_user32.IsWindowVisible.argtypes = [wintypes.HWND]
 _kernel32.CreateJobObjectW.restype = wintypes.HANDLE
 _kernel32.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
 _kernel32.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
@@ -86,6 +90,23 @@ def _process(hwnd):
     pid = wintypes.DWORD()
     _user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
     return pid.value
+
+
+def _style(hwnd):
+    return _user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
+
+
+def _change_style(hwnd, add=0, remove=0):
+    """The taskbar only notices this if the window is hidden meanwhile."""
+    old = _style(hwnd)
+    new = (old | add) & ~remove
+    if new != old:
+        _user32.SetWindowLongW(hwnd, GWL_EXSTYLE, new)
+
+
+def _answers(hwnd):
+    """Changing a window waits for its program, without a limit. So ask first whether it is stuck."""
+    return bool(_user32.SendMessageTimeoutW(hwnd, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, 200, None))
 
 
 def find_edge():
@@ -157,7 +178,8 @@ class Page:
         self._in_use = _user32.GetForegroundWindow()
         self._server = _Server(self)
         threading.Thread(target=self._server.serve_forever, daemon=True).start()
-        hidden = subprocess.STARTUPINFO(dwFlags=subprocess.STARTF_USESHOWWINDOW, wShowWindow=SW_HIDE)
+        # Edge shows its first window even if it is told to hide it, but it does start it minimised.
+        small = subprocess.STARTUPINFO(dwFlags=subprocess.STARTF_USESHOWWINDOW, wShowWindow=SW_SHOWMINNOACTIVE)
         self._proc = proc = subprocess.Popen(
             [find_edge(), f"--user-data-dir={folder}", "--no-first-run", "--no-default-browser-check",
              "--edge-kiosk-type=fullscreen", "--kiosk-idle-timeout-minutes=0", "--kiosk", self._server.url,
@@ -168,20 +190,18 @@ class Page:
              "--disable-background-timer-throttling", "--disable-renderer-backgrounding",
              "--disable-features=CalculateNativeWinOcclusion,Translate,msHubApps,msEdgeSidebarV2,msImplicitSignin"],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            startupinfo=hidden, creationflags=subprocess.NORMAL_PRIORITY_CLASS)
+            startupinfo=small, creationflags=subprocess.NORMAL_PRIORITY_CLASS)
         self._job = self._job or _ends_with_us()
         _kernel32.AssignProcessToJobObject(self._job, int(proc._handle))
         wait_until(lambda: self._leave_the_keyboard(proc) or proc.poll() is not None
-                   or self._orders and self._find_window(), timeout)
+                   or self._find_window() and self.ready, timeout)
         if not self.ready:
             ended = proc.poll() is not None
             self.stop()
             if ended:
                 return False
             raise PageError(f"Edge opened no window for the ring within {timeout:g} seconds.")
-        style = _user32.GetWindowLongW(self._window, GWL_EXSTYLE)
-        _user32.SetWindowLongW(self._window, GWL_EXSTYLE, style | WS_EX_LAYERED)
-        self._see_through(0)
+        self._hide()
         threading.Thread(target=self._watch, args=(proc,), daemon=True).start()
         return True
 
@@ -215,13 +235,21 @@ class Page:
             desktop.activate(self._in_use)
 
     def _find_window(self):
+        """Edge fills the laptop's screen while it loads the page. So make its window see-through, and
+        keep it out of the taskbar and Alt+Tab, before it is restored from its minimised start."""
         def visit(hwnd, _):
             name = ctypes.create_unicode_buffer(64)
-            if _process(hwnd) == self._proc.pid and _user32.GetWindowTextLengthW(hwnd):
+            if _process(hwnd) == self._proc.pid:
                 _user32.GetClassNameW(hwnd, name, 64)
-                if name.value == WINDOW_CLASS:
-                    self._window = hwnd
-            return self._window is None
+                if name.value == WINDOW_CLASS and _user32.IsWindowVisible(hwnd):
+                    if not _style(hwnd) & WS_EX_LAYERED and _answers(hwnd):
+                        _user32.ShowWindow(hwnd, SW_HIDE)
+                        _change_style(hwnd, add=WS_EX_LAYERED | WS_EX_TOOLWINDOW)
+                        _user32.SetLayeredWindowAttributes(hwnd, 0, 0, LWA_ALPHA)
+                        _user32.ShowWindow(hwnd, SW_SHOWNOACTIVATE)
+                    if _style(hwnd) & WS_EX_LAYERED and _user32.GetWindowTextLengthW(hwnd):
+                        self._window = hwnd
+            return True
 
         _user32.EnumWindows(_visitor(visit), 0)
         return self._window
@@ -265,6 +293,7 @@ class Page:
         window is shown, and the first time takes it a moment."""
         self._was_shown = True
         self._see_through(0)
+        _change_style(self._window, remove=WS_EX_TOOLWINDOW)
         _user32.SetWindowPos(self._window, HWND_TOPMOST, screen.x, screen.y, screen.width, screen.height,
                              SWP_SHOWWINDOW | SWP_NOACTIVATE)
         self.is_showing = True
@@ -278,7 +307,13 @@ class Page:
         self.is_showing = False
         if self._window:
             self._fade(1, 0, seconds)
-            _user32.ShowWindow(self._window, SW_HIDE)
+            self._hide()
+
+    def _hide(self):
+        """Also keep it out of the taskbar and Alt+Tab, in case Windows shows it again, such as
+        after the laptop slept: whoever closes it there only gets a new one."""
+        _user32.ShowWindow(self._window, SW_HIDE)
+        _change_style(self._window, add=WS_EX_TOOLWINDOW)
 
     # --- talking to the page ---
 

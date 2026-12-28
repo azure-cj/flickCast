@@ -282,6 +282,13 @@ class RingCase(unittest.TestCase):
         self.ring.come_back("The phone did not answer.")
         self.assertEqual((self.ring.mode, self.page.is_showing), ("off", False))
 
+    def test_nothing_stays_on_the_screen_if_opening_fails(self):
+        with mock.patch.object(self.ring, "_window_cards", side_effect=MemoryError), self.assertRaises(MemoryError):
+            self.ring.open(SCREEN)
+        self.assertEqual((self.ring.mode, self.page.is_showing, self.page.files), ("off", False, {}))
+        self.ring.open(SCREEN)
+        self.assertEqual((self.ring.mode, self.page.is_showing), ("ring", True))
+
     def test_a_page_that_crashed_gets_a_second_chance(self):
         self.ring.open(SCREEN)
         self.ring.turn(1)
@@ -699,6 +706,48 @@ class PageCase(unittest.TestCase):
                 shown.open(self.FAR)  # and the ring opens again as if nothing had been
                 self.assertEqual(self.page.rect(), (9000, 0, 10280, 720))
                 shown.close()
+
+    def look(self):
+        """What someone at the laptop would notice of the window: on a screen, or in the taskbar and Alt+Tab."""
+        user32, alpha, found = ctypes.windll.user32, ctypes.c_ubyte(255), set()
+        proc = self.page._proc
+        window = user32.FindWindowExW(None, None, page.WINDOW_CLASS, None)
+        while proc and window:
+            if page._process(window) == proc.pid and user32.IsWindowVisible(window):
+                small = user32.IsIconic(window)  # first, because it is made see-through before it is restored
+                style = user32.GetWindowLongW(window, page.GWL_EXSTYLE)
+                user32.GetLayeredWindowAttributes(window, None, ctypes.byref(alpha), None)
+                clear = style & page.WS_EX_LAYERED and not alpha.value
+                if not clear and not small:
+                    found.add("screen")
+                if not style & page.WS_EX_TOOLWINDOW:
+                    found.add("taskbar")
+            window = user32.FindWindowExW(None, window, page.WINDOW_CLASS, None)
+        return found
+
+    def test_nobody_notices_the_window_before_it_is_needed(self):
+        noticed, ready = set(), threading.Event()
+
+        def watch():
+            while not ready.wait(0.005):
+                noticed.update(self.look())
+
+        watching = threading.Thread(target=watch)
+        watching.start()
+        try:
+            self.page.start()
+        finally:
+            ready.set()
+            watching.join()
+        self.assertNotIn("screen", noticed)
+        for _ in range(2):  # new, and after it was used
+            self.assertFalse(ctypes.windll.user32.IsWindowVisible(self.page.window))
+            ctypes.windll.user32.ShowWindow(self.page.window, page.SW_SHOWNOACTIVATE)  # as Windows may do
+            self.assertEqual(self.look(), set())
+            self.page.cover(self.FAR)
+            self.page.appear()
+            self.assertEqual(self.look(), {"screen", "taskbar"})
+            self.page.vanish()
 
     def test_f5_does_not_load_the_page_again(self):
         self.page.start()
