@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>flickCast</title>
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#000000">
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<link rel="stylesheet" href="app.css">
+<main>
+  <button id="switch" role="switch" aria-checked="false" aria-label="flickCast" aria-describedby="line" disabled>
+    <span id="track">
+      <span id="light"></span>
+      <span id="word"></span>
+      <span id="knob"><span></span></span>
+    </span>
+  </button>
+  <p id="line"></p>
+
+  <header>
+    <h1>Devices</h1>
+    <button id="check" disabled>Check</button>
+  </header>
+  <p id="says" role="status"></p>
+  <ul id="devices"></ul>
+</main>
+<template id="device">
+  <li>
+    <i></i>
+    <div><h2></h2><p></p></div>
+    <b></b>
+  </li>
+</template>
+<script src="app.js"></script>
+</html>
