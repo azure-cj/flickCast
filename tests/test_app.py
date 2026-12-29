@@ -312,6 +312,12 @@ class AppCase(MakesApps, unittest.TestCase):
         self.switch.at_login = None
         shown.look_at_power()
         self.assertEqual(shown.shown["line"], app.NOT_INSTALLED)
+        shown._adb_stays = False
+        with mock.patch.object(app.Adb, "server_runs", return_value=True):
+            shown.end()  # closing the window now must work too
+        self.assertTrue(self.phone()["killed"])
+        shown._order.release()
+        shown._link.release()
         self.switch.at_login = False
         shown.look_at_power()
         self.assertEqual(shown.shown["power"], OFF)

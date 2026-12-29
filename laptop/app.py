@@ -237,8 +237,9 @@ class App:
         """The window was closed. Leave nothing behind that wasn't there before, unless flickCast is on."""
         self._order.acquire(timeout=30)  # turning off can take a moment, and has to be finished
         self._link.acquire(timeout=30)  # never given back, or another look at the phone would start adb again
-        if self.adb and not self._adb_stays and self.switch.look() == OFF and Adb.server_runs():
-            self.adb.run("kill-server")
+        adb, switch = self.adb, self.switch
+        if adb and not self._adb_stays and (switch is None or switch.look() == OFF) and Adb.server_runs():
+            adb.run("kill-server")
 
 
 # --- the window ----------------------------------------------------------------
