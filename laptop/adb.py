@@ -52,6 +52,15 @@ class Adb:
             out.seek(0)
             return code, out.read()
 
+    @staticmethod
+    def server_runs():
+        """Whether adb's background program is there. Every command except this one would start it."""
+        try:
+            socket.create_connection(("127.0.0.1", 5037), 0.3).close()
+            return True
+        except OSError:
+            return False
+
     def start_server(self):
         code, output = self.run("start-server", timeout=20)
         if code != 0:
@@ -90,6 +99,18 @@ class Adb:
         _, output = self.run("devices", timeout=5)
         return re.findall(r"^(\S+)\t(\w+)", output, re.MULTILINE)
 
+    def everything(self):
+        """{serial: (state, model)} for all devices that adb knows, on a cable or not."""
+        _, output = self.run("devices", "-l", timeout=5)
+        rows = re.findall(r"^(\S+)[ \t]+(device|offline|unauthorized|authorizing|connecting|recovery)\b(.*)$", output, re.MULTILINE)
+        models = [re.search(r"model:(\S+)", more) for _, _, more in rows]
+        return {serial: (state, model.group(1).replace("_", " ") if model else "")
+                for (serial, state, _), model in zip(rows, models)}
+
+    def is_ours(self, serial):
+        """Whether this is another link to the paired phone: its cable, or Android's own Wireless debugging."""
+        return bool(self.phone_serial) and (serial == self.phone_serial or serial.startswith(f"adb-{self.phone_serial}-"))
+
     def enable_wireless(self, link):
         """Make the phone listen on Wi-Fi, over a link that works. Lasts until it restarts."""
         code, output = self.run("-s", link, "tcpip", str(self.port), timeout=5)
@@ -112,9 +133,7 @@ class Adb:
         Android's own Wireless debugging if it is paired and on."""
         if not self.phone_serial:
             return False
-        names = (self.phone_serial, f"adb-{self.phone_serial}-")
-        found = [(s, state) for s, state in self._devices()
-                 if s == names[0] or s.startswith(names[1])]
+        found = [(s, state) for s, state in self._devices() if self.is_ours(s)]
         links = [s for s, state in found if state == "device"]
         if not links:
             if any(state == "unauthorized" for _, state in found):
