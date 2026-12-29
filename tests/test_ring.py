@@ -723,7 +723,7 @@ class PageCase(unittest.TestCase):
         proc = self.page._proc
         window = user32.FindWindowExW(None, None, page.WINDOW_CLASS, None)
         while proc and window:
-            if page._process(window) == proc.pid and user32.IsWindowVisible(window):
+            if page.process_of(window) == proc.pid and user32.IsWindowVisible(window):
                 small = user32.IsIconic(window)  # first, because it is made see-through before it is restored
                 style = user32.GetWindowLongW(window, page.GWL_EXSTYLE)
                 user32.GetLayeredWindowAttributes(window, None, ctypes.byref(alpha), None)

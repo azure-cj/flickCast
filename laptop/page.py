@@ -6,21 +6,21 @@ the windows are private.
 """
 
 import ctypes
+import functools
 import json
 import logging
 import os
 import queue
-import secrets
 import subprocess
 import tempfile
 import threading
 import time
 import winreg
 from ctypes import wintypes
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import desktop
+import local
 from desktop import activate, wait_until
 
 log = logging.getLogger("flickcast.page")
@@ -30,6 +30,11 @@ FILES = {"": ("ring.html", "text/html; charset=utf-8"), "ring.css": ("ring.css",
          "ring.js": ("ring.js", "text/javascript; charset=utf-8"), "saira.ttf": ("saira.ttf", "font/ttf")}
 WINDOW_CLASS = "Chrome_WidgetWin_1"
 EDGE_KEY = r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe"
+# Edge shows one page of our own, so it can do without everything else.
+ONLY_OUR_PAGE = ["--no-first-run", "--no-default-browser-check", "--disable-extensions",
+                 "--disable-component-extensions-with-background-pages", "--disable-background-networking",
+                 "--disable-component-update", "--disable-sync", "--disable-default-apps",
+                 "--renderer-process-limit=1", "--hide-crash-restore-bubble"]
 
 GWL_EXSTYLE, WS_EX_TOOLWINDOW, WS_EX_LAYERED, LWA_ALPHA = -20, 0x80, 0x80000, 2
 HWND_TOPMOST = -1
@@ -78,15 +83,20 @@ class JOB_LIMIT(ctypes.Structure):  # JOBOBJECT_EXTENDED_LIMIT_INFORMATION
 assert ctypes.sizeof(JOB_LIMIT) == 144
 
 
-def _ends_with_us():
-    """A job for programs that have to end when this one does, however that happens."""
+@functools.cache
+def _job():
+    """Holds the programs that have to end when this one does, however that happens."""
     job = _kernel32.CreateJobObjectW(None, None)
     limit = JOB_LIMIT(LimitFlags=KILL_ON_CLOSE)
     _kernel32.SetInformationJobObject(job, JOB_LIMITS, ctypes.byref(limit), ctypes.sizeof(limit))
     return job
 
 
-def _process(hwnd):
+def end_with_us(proc):
+    _kernel32.AssignProcessToJobObject(_job(), int(proc._handle))
+
+
+def process_of(hwnd):
     pid = wintypes.DWORD()
     _user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
     return pid.value
@@ -119,7 +129,7 @@ def find_edge():
     return path
 
 
-def _has_ended(proc, seconds):
+def has_ended(proc, seconds):
     try:
         proc.wait(seconds)
         return True
@@ -140,7 +150,7 @@ class Page:
         self._done = set()
         self._news = threading.Condition()
         self._starting = threading.Lock()
-        self._proc = self._window = self._server = self._job = None
+        self._proc = self._window = self._server = None
         self._folder, self._ending = None, {}  # the folder in use, and the last Edge that had each one
         self.is_showing = False
         self._was_shown = False
@@ -164,7 +174,7 @@ class Page:
                 # On a busy laptop, an Edge that was ended can take many seconds to be gone. Until then
                 # it keeps its folder, and a new one with the same folder would leave everything to it.
                 for folder in (self.profile / "1", self.profile / "2"):
-                    if folder not in self._ending or _has_ended(self._ending[folder], 0):
+                    if folder not in self._ending or has_ended(self._ending[folder], 0):
                         if self._open(folder, timeout):
                             return
             except OSError as err:
@@ -181,18 +191,13 @@ class Page:
         # Edge shows its first window even if it is told to hide it, but it does start it minimised.
         small = subprocess.STARTUPINFO(dwFlags=subprocess.STARTF_USESHOWWINDOW, wShowWindow=SW_SHOWMINNOACTIVE)
         self._proc = proc = subprocess.Popen(
-            [find_edge(), f"--user-data-dir={folder}", "--no-first-run", "--no-default-browser-check",
+            [find_edge(), f"--user-data-dir={folder}", *ONLY_OUR_PAGE,
              "--edge-kiosk-type=fullscreen", "--kiosk-idle-timeout-minutes=0", "--kiosk", self._server.url,
-             # It shows one page of our own, so it can do without everything else.
-             "--disable-extensions", "--disable-component-extensions-with-background-pages",
-             "--disable-background-networking", "--disable-component-update", "--disable-sync",
-             "--disable-default-apps", "--renderer-process-limit=1", "--hide-crash-restore-bubble",
              "--disable-background-timer-throttling", "--disable-renderer-backgrounding",
              "--disable-features=CalculateNativeWinOcclusion,Translate,msHubApps,msEdgeSidebarV2,msImplicitSignin"],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             startupinfo=small, creationflags=subprocess.NORMAL_PRIORITY_CLASS)
-        self._job = self._job or _ends_with_us()
-        _kernel32.AssignProcessToJobObject(self._job, int(proc._handle))
+        end_with_us(proc)
         wait_until(lambda: self._leave_the_keyboard(proc) or proc.poll() is not None
                    or self._find_window() and self.ready, timeout)
         if not self.ready:
@@ -207,7 +212,7 @@ class Page:
 
     def _watch(self, proc):
         """Notice when the window goes away without us."""
-        while not _has_ended(proc, 0.2):
+        while not has_ended(proc, 0.2):
             window = self._window
             if self._proc is not proc:
                 return
@@ -231,7 +236,7 @@ class Page:
 
     def _leave_the_keyboard(self, proc):
         """Edge likes to take the keyboard for a new window, also for one that nobody can see."""
-        if not self._was_shown and self._in_use and _process(_user32.GetForegroundWindow()) == proc.pid:
+        if not self._was_shown and self._in_use and process_of(_user32.GetForegroundWindow()) == proc.pid:
             desktop.activate(self._in_use)
 
     def _find_window(self):
@@ -239,7 +244,7 @@ class Page:
         keep it out of the taskbar and Alt+Tab, before it is restored from its minimised start."""
         def visit(hwnd, _):
             name = ctypes.create_unicode_buffer(64)
-            if _process(hwnd) == self._proc.pid:
+            if process_of(hwnd) == self._proc.pid:
                 _user32.GetClassNameW(hwnd, name, 64)
                 if name.value == WINDOW_CLASS and _user32.IsWindowVisible(hwnd):
                     if not _style(hwnd) & WS_EX_LAYERED and _answers(hwnd):
@@ -343,41 +348,29 @@ class Page:
             self._files.pop(name, None)
 
 
-class _Handler(BaseHTTPRequestHandler):
-    server_version, sys_version = "flickCast", ""
-
-    def _name(self):
-        """The part of the address after the secret, or None if this is not our own page asking."""
-        start = f"/{self.server.secret}/"
-        # Checking the host keeps out websites that point a name of theirs at this laptop.
-        if self.headers.get("Host") != self.server.host or not self.path.startswith(start):
-            self.send_error(404)
-            return None
-        return self.path[len(start):]
-
+class _Handler(local.Handler):
     def do_GET(self):
-        name = self._name()
+        name = self.name()
         if name is None:
             return
         if name == "orders":
             self._orders()
         elif name in FILES:
             file, kind = FILES[name]
-            self._answer((FOLDER / file).read_bytes(), kind)
+            self.answer((FOLDER / file).read_bytes(), kind)
         else:
             data = self.server.page._files.get(name.removeprefix("picture/"))
             if data is None:
                 self.send_error(404)
             else:
-                self._answer(data, "image/png" if data.startswith(b"\x89PNG") else "image/bmp")
+                self.answer(data, "image/png" if data.startswith(b"\x89PNG") else "image/bmp")
 
     def do_POST(self):
-        name = self._name()
+        name = self.name()
         if name not in ("did", "key"):
             return
-        about = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 1000)))
-        self.send_response(204)
-        self.end_headers()
+        about = json.loads(self.body())
+        self.done()
         page = self.server.page
         if name == "key":
             page.on_key(about)
@@ -385,17 +378,6 @@ class _Handler(BaseHTTPRequestHandler):
         with page._news:
             page._done.add(about["number"])
             page._news.notify_all()
-
-    def _answer(self, data, kind):
-        self.send_response(200)
-        self.send_header("Content-Type", kind)
-        self.send_header("Content-Length", str(len(data)))
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'")
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Referrer-Policy", "no-referrer")
-        self.end_headers()
-        self.wfile.write(data)
 
     def _orders(self):
         """Stays open for as long as the page does, and passes on what it should show."""
@@ -422,20 +404,8 @@ class _Handler(BaseHTTPRequestHandler):
                     page._orders = None
                 page._news.notify_all()
 
-    def log_message(self, *_):
-        pass
 
-
-class _Server(ThreadingHTTPServer):
-    daemon_threads = True
-    allow_reuse_address = False
-
+class _Server(local.Server):
     def __init__(self, page):
         self.page = page
-        self.secret = secrets.token_hex(16)
-        super().__init__(("127.0.0.1", 0), _Handler)
-        self.host = f"127.0.0.1:{self.server_port}"
-        self.url = f"http://{self.host}/{self.secret}/"
-
-    def handle_error(self, request, client_address):
-        log.debug("The page hung up", exc_info=True)
+        super().__init__(_Handler)
