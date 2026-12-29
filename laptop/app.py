@@ -301,6 +301,8 @@ def open_window(url, profile, where=None, timeout=20):
     for folder in (profile / "1", profile / "2"):  # after closing, Edge can keep its folder for some seconds
         proc = subprocess.Popen(
             [page.find_edge(), f"--user-data-dir={folder}", *page.ONLY_OUR_PAGE, f"--app={url}",
+             # Edge counts in units that grow with the screen's scale.
+             f"--window-position={round(x / scale())},{round(y / scale())}", f"--window-size={SIZE[0]},{round(size[1] / scale())}",
              "--disable-features=Translate,msHubApps,msEdgeSidebarV2,msImplicitSignin"],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         page.end_with_us(proc)
