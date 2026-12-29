@@ -401,6 +401,19 @@ class Caster:
             if self.ring:
                 self.ring.close()
 
+    def quit(self, patience=20):
+        """Close everything and take no more flicks, because this program is about to end."""
+        if not self._lock.acquire(timeout=patience):  # and never give it back
+            log.warning("A flick is still being worked on, turning off anyway")
+        self._session += 1  # nobody has to watch the screen any more
+        self.windows.pick()
+        try:
+            self._end()
+        except ToggleError as err:
+            log.error("%s", err)
+        if self.ring:
+            self.ring.page.stop()
+
     def _stop_player(self):
         try:
             self.player.stop()
@@ -438,6 +451,9 @@ class Handler(BaseHTTPRequestHandler):
     timeout = 5  # drop clients that connect and send nothing
 
     def do_POST(self):
+        if self.path == "/off":
+            self._turn_off()
+            return
         caster = self.server.caster
         wish = parse_qsl(self.path.partition("?")[2])
         actions = {name: partial(caster.handle, name, self._from_phone(), wish=wish) for name in ("toggle", "start", "stop")}
@@ -448,11 +464,30 @@ class Handler(BaseHTTPRequestHandler):
     def _from_phone(self):
         return self.client_address[0] == self.server.caster.adb.phone_ip
 
+    def _from_app(self):
+        """Whether the app on this laptop is asking. It may look, and turn this off, but not flick."""
+        return self.client_address[0] == "127.0.0.1" and self._knows_the_token()
+
+    def _knows_the_token(self):
+        given = self.headers.get("Authorization", "")
+        return hmac.compare_digest(given.encode("utf-8", "replace"), f"Bearer {self.server.token}".encode())
+
+    def _turn_off(self):
+        """Not for the phone: it couldn't turn this on again."""
+        if not self._from_app():
+            log.warning("Refused %s: only the laptop itself can turn this off", self.client_address[0])
+            self._reply(403, False, "Forbidden.", show_state=False)
+            return
+        log.info("Turned off on the laptop")
+        self.server.caster.quit()
+        self._reply(200, True, "Turned off.", show_state=False)
+        threading.Thread(target=self.server.shutdown, daemon=True).start()
+
     def _do(self, actions):
         """Do what the address asks for, and tell the phone how it went."""
-        if not self._allowed():
-            return
         action = self.path[1:].partition("?")[0]
+        if not (action == "check" and self._from_app()) and not self._allowed():
+            return
         if action not in actions:
             self._reply(404, False, UNKNOWN_ADDRESS)
             return
@@ -473,7 +508,7 @@ class Handler(BaseHTTPRequestHandler):
             self._prove(self.path.partition("=")[2])
             return
         if self.path == "/status":  # asked every few seconds, so this one isn't logged
-            if self._allowed():
+            if self._from_app() or self._allowed():
                 self._reply(200, True, "Listener is running.")
             return
         self._do({"check": partial(self.server.caster.check, self._from_phone())})
@@ -490,10 +525,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _allowed(self):
         sender = self.client_address[0]
-        given = self.headers.get("Authorization", "")
-        token_ok = hmac.compare_digest(
-            given.encode("utf-8", "replace"), f"Bearer {self.server.token}".encode()
-        )
+        token_ok = self._knows_the_token()
         if sender not in self.server.allowed_ips:
             if token_ok:
                 # Right token, wrong address: almost certainly the phone after
