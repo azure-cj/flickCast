@@ -78,7 +78,7 @@ class App:
         self._order = threading.Lock()
         self._read = None  # when config.ini was changed last, once it has been read
         self._name = ""
-        self._adb_stays = Adb.server_runs()  # someone else uses it, unless flickCast turns out to be on
+        self._adb_stays = True  # until it turns out that adb runs only for flickCast
         self.switch = self.adb = self.parser = None
         self.starts_at_login = False
 
@@ -101,12 +101,13 @@ class App:
 
     def _keep_looking(self, look, pause):
         while True:
+            too_soon = False
             if not self.asleep():
                 try:
-                    look()
+                    too_soon = look() is False
                 except Exception:  # one bad look must not end all others
                     log.exception("%s failed", look.__name__)
-            time.sleep(pause)
+            time.sleep(0.2 if too_soon else pause)
 
     # --- looking ---
 
@@ -170,8 +171,10 @@ class App:
     def look_at_phones(self):
         adb = self.adb
         if not adb or self.shown["power"] not in (ON, OFF):
-            return
+            return False
         with self._link:
+            if not Adb.server_runs():  # then the next line starts it
+                self._adb_stays = False
             # While flickCast is on, connecting is up to the listener: doing it here would end an open mirror.
             found = devices.phones(adb, self._name, may_connect=self.shown["power"] == OFF and not self._order.locked())
         if found[0].battery is not None:
