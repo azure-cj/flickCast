@@ -29,6 +29,9 @@ if serial == "FAKEUSB123" and phone["listening"] and phone.get("usb_after_restar
     finish(phone["usb_after_restart"], 1)
 if command == "start-server":
     finish("")
+if command == "kill-server":
+    phone["killed"] = True
+    finish("")
 if command == "devices":
     rows = ["List of devices attached"]
     if phone["usb"]:
@@ -37,6 +40,8 @@ if command == "devices":
         rows.append("adb-FAKEUSB123-aBcDeF._adb-tls-connect._tcp\tdevice")
     if phone["connected"]:
         rows.append(f"{phone['serial']}\tdevice")
+    if phone.get("other"):
+        rows.append(f"OTHER456\t{phone['other']} product:x model:Tab_S9 device:y transport_id:3")
     finish("\n".join(rows))
 if command == "disconnect":
     phone["connected"] = False
@@ -72,6 +77,8 @@ if command == "shell" and args[1:3] == ["content", "read"]:
     finish(phone["status"] or "Error while accessing provider:setup")
 if command == "shell" and args[1].startswith("ip "):
     finish("    inet 192.0.2.50/24 brd 192.0.2.255 scope global wlan0")
+if command == "shell" and "pidof" in args[1]:  # everything that the laptop's app shows
+    finish(f"  mWakefulness={phone['wake']}\n  level: 61\napp={'4711' if phone['app'] else ''}\nname=Test phone\nmodel=X1")
 if command == "shell":
     finish(f"  mWakefulness={phone['wake']}")
 finish(f"fake adb: unknown command {args}", 1)
