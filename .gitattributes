@@ -5,3 +5,4 @@ tests/** text eol=lf
 android/** text eol=lf
 .github/** text eol=lf
 *.ttf binary
+*.ico binary
