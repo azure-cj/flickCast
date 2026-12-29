@@ -1,7 +1,12 @@
-# Starts the flickCast listener now and at every login, and lets the phone reach it.
+# Starts the flickCast listener now and at every login, lets the phone reach it, and puts
+# the app that turns it on and off on the desktop and in the Start menu.
 #
-#   powershell -ExecutionPolicy Bypass -File laptop\install.ps1            install or update
-#   powershell -ExecutionPolicy Bypass -File laptop\install.ps1 -Remove    undo everything
+#   powershell -ExecutionPolicy Bypass -File laptop\install.ps1              install or update
+#   powershell -ExecutionPolicy Bypass -File laptop\install.ps1 -ByHand      the same, but don't start at login
+#   powershell -ExecutionPolicy Bypass -File laptop\install.ps1 -Shortcuts   only add the shortcuts
+#   powershell -ExecutionPolicy Bypass -File laptop\install.ps1 -Remove      undo everything
+#
+# If the start at login was switched off, it stays off. To get it back, use -Remove first.
 #
 # Run it again after changing config.ini or moving this folder. The firewall rule
 # needs administrator rights, so Windows asks for those; the rest does not.
@@ -9,6 +14,8 @@
 [CmdletBinding(SupportsShouldProcess)]
 param(
     [switch]$Remove,
+    [switch]$ByHand,
+    [switch]$Shortcuts,
     [switch]$FirewallOnly,  # these two are for the script itself, for the administrator part
     [string]$Pythonw
 )
@@ -47,6 +54,32 @@ function Set-Firewall {
         -RemoteAddress $phone.ToString() -Program $Pythonw -Profile Any
 }
 
+function Set-Shortcuts {
+    $shell = New-Object -ComObject WScript.Shell
+    foreach ($place in 'Desktop', 'Programs') {
+        $file = Join-Path ([Environment]::GetFolderPath($place)) "$name.lnk"
+        if (-not $PSCmdlet.ShouldProcess($file, $(if ($Remove) { 'Remove shortcut' } else { 'Add shortcut' }))) { continue }
+        if ($Remove) {
+            Remove-Item -LiteralPath $file -ErrorAction SilentlyContinue
+            continue
+        }
+        $link = $shell.CreateShortcut($file)
+        $link.TargetPath = $Pythonw
+        $link.Arguments = "`"$(Join-Path $PSScriptRoot 'app.py')`""
+        $link.WorkingDirectory = $PSScriptRoot
+        $link.IconLocation = "$(Join-Path $PSScriptRoot 'flickCast.ico'),0"
+        $link.Description = 'Turns flickCast on and off, and shows what is connected.'
+        $link.Save()
+    }
+}
+
+if ($Shortcuts) {
+    $Pythonw = Get-Pythonw
+    Set-Shortcuts
+    if (-not $WhatIfPreference) { Write-Host 'flickCast is on the desktop and in the Start menu.' }
+    exit 0
+}
+
 if ($FirewallOnly) {
     try { Set-Firewall; exit 0 } catch { Write-Host "Error: $_" -ForegroundColor Red; Read-Host 'Press Enter to close'; exit 1 }
 }
@@ -78,6 +111,7 @@ if ($isAdmin -or $WhatIfPreference) {
 # --- start at login ---
 
 $task = Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
+$atLogin = -not $ByHand -and -not ($task -and $task.Triggers -and -not $task.Triggers[0].Enabled)
 if ($task -and $PSCmdlet.ShouldProcess("Scheduled task $name", 'Stop and remove')) {
     try {
         Stop-ScheduledTask -TaskName $name -ErrorAction Stop
@@ -86,8 +120,9 @@ if ($task -and $PSCmdlet.ShouldProcess("Scheduled task $name", 'Stop and remove'
         throw "The login task could not be replaced ($_). If it was installed from an administrator window, run this from one too."
     }
 }
+Set-Shortcuts
 if ($Remove) {
-    if (-not $WhatIfPreference) { Write-Host 'flickCast no longer starts at login, and its firewall rule is gone.' }
+    if (-not $WhatIfPreference) { Write-Host 'flickCast no longer starts at login. Its firewall rule and its shortcuts are gone.' }
     exit 0
 }
 
@@ -102,7 +137,9 @@ $definition = @{
         -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew -Priority 5 `
         -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
 }
-if ($PSCmdlet.ShouldProcess("Scheduled task $name", "Run $Pythonw at login")) {
+$definition.Trigger.Enabled = $atLogin
+$when = if ($atLogin) { 'starts at login' } else { "doesn't start at login" }
+if ($PSCmdlet.ShouldProcess("Scheduled task $name", "Run $Pythonw, which $when")) {
     $null = Register-ScheduledTask -TaskName $name -Description 'Shows the phone on this laptop when it is flicked.' @definition
     Start-ScheduledTask -TaskName $name
     Start-Sleep -Seconds 3
@@ -110,5 +147,5 @@ if ($PSCmdlet.ShouldProcess("Scheduled task $name", "Run $Pythonw at login")) {
         Get-Content -LiteralPath $log -Tail 3 -ErrorAction SilentlyContinue
         throw "The listener stopped right away. The reason is in $log"
     }
-    Write-Host "flickCast is running, starts at login, and accepts requests from $phone only."
+    Write-Host "flickCast is running, $when, and accepts requests from $phone only. Turn it on and off with flickCast on the desktop."
 }
