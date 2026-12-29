@@ -62,13 +62,21 @@ Before pairing, the app shows these steps too.
 powershell -ExecutionPolicy Bypass -File laptop\install.ps1
 ```
 
-This starts the listener now and at every login, without a window. It also adds a firewall rule that lets only the phone in, which is why Windows asks for permission. Undo both with `-Remove`.
+This starts the listener now and at every login, without a window. With `-ByHand` it doesn't start at login. It also adds a firewall rule that lets only the phone in, which is why Windows asks for permission, and puts **flickCast** on the desktop and in the Start menu. Undo everything with `-Remove`.
 
 The app's **Connection** page then tests everything without showing the phone. Tap **Start** to open the ring. Then try a flick: hold the phone upright, facing you, and tip its top edge sharply away from you.
 
 ### Updating
 
 Update both sides together. Install the new app over the old one, and on the laptop run `git pull` and then `install.ps1` as above, which also restarts the listener.
+
+## Turning it on and off
+
+Open **flickCast** on the laptop's desktop. The large switch turns flickCast on and off, and closing the window leaves it as it is. Turning it off also closes the ring and the phone's screen.
+
+Below the switch are the phone with its battery, other phones and tablets that adb sees, and the screens, with the one that flickCast uses. **Check** tries everything that a flick needs without showing anything, and says what is wrong.
+
+If flickCast was installed before it had this window, `install.ps1 -Shortcuts` adds it to the desktop and the Start menu and changes nothing else.
 
 ## The ring
 
@@ -120,25 +128,25 @@ Your grip and your phone decide what a flick looks like. If forward flicks are m
 
 ## Settings
 
-The laptop's settings are in `config.ini`, and [`config.example`](config.example) explains each line. After changing them, run `install.ps1` again. After changing the token or an address, run `pair` first.
+The laptop's settings are in `config.ini`, and [`config.example`](config.example) explains each line. After changing them, turn flickCast off and on again. After changing the token, the port or an address, run `pair` and `install.ps1` again.
 
 ## When something goes wrong
 
 Tap **Connection** in the app. It tests the Wi-Fi, the laptop, and whether the laptop can show the phone, says what is wrong, and has the steps for setting it up again.
 
-On the laptop, this tests the screen, scrcpy and the connection to the phone, but not whether the listener is running:
+On the laptop, open **flickCast** and press **Check**. In a terminal, this tests the screen, scrcpy and the connection to the phone, but not whether the listener is running:
 
 ```powershell
 python laptop\listener.py check
 ```
 
-When a flick fails, the phone shows why, and its notification has the full text. The laptop's logs are `logs/listener.log` and `logs/scrcpy.log`, and `python laptop\listener.py phone-log` shows the app's. With `--movement` it shows the last two minutes of motion instead, to find out why a flick was missed.
+When a flick fails, the phone shows why, and its notification has the full text. The laptop's logs are `logs/listener.log`, `logs/scrcpy.log` and `logs/app.log`, and `python laptop\listener.py phone-log` shows the app's. With `--movement` it shows the last two minutes of motion instead, to find out why a flick was missed.
 
 | Problem | What to do |
 | --- | --- |
 | "Wireless adb is off on the phone" | The phone restarted, which turns it off. Plug it into the laptop by USB and flick again. |
 | The same message after every screen lock | Some phones close adb when locked. In Developer options, set **Default USB configuration** to **No data transfer**. If that doesn't help, pair **Wireless debugging** as below, and turn it on when needed. |
-| "No answer from the laptop" | Wake the laptop and check that it is on the same Wi-Fi. If it is, run `install.ps1` again to restart the listener. |
+| "No answer from the laptop" | Wake the laptop and check that it is on the same Wi-Fi. If it is, open **flickCast** on the laptop and turn it on, or off and on again. |
 | "Waiting for Wi-Fi" while you are on it | The router or its addresses changed. Plug the phone in, then run `pair` and `install.ps1` again. |
 | "This phone's address changed" | Turn the phone's Wi-Fi off and on, which can bring the old address back. If it doesn't, plug the phone in, then run `pair` and `install.ps1` again. To stop this happening, reserve the address in the router. |
 | Flicks only work while the app is open, or stop after a while | The phone froze or closed the app. Do everything under **Finish setting up** in the app. On Infinix, Tecno and itel phones that includes the button on the home screen, and the auto-start list in **Phone Master**. If the phone closes the app anyway, it comes back within minutes of using the phone. |
@@ -158,10 +166,9 @@ When a flick fails, the phone shows why, and its notification has the full text.
 
 ## Testing by hand
 
-Stop the installed listener, then start one that only answers this laptop:
+Turn flickCast off, then start a listener that only answers this laptop:
 
 ```powershell
-Stop-ScheduledTask flickCast
 python laptop\listener.py serve --local-test
 ```
 
@@ -171,16 +178,16 @@ In another window, with the token from `config.ini`:
 curl.exe -X POST -H "Authorization: Bearer YOUR_TOKEN" "http://127.0.0.1:8765/toggle"
 ```
 
-Afterwards, press Ctrl+C in the first window and run `Start-ScheduledTask flickCast`.
+Afterwards, press Ctrl+C in the first window and turn flickCast on again.
 
 `/start`, `/stop`, `/next`, `/previous`, `GET /status` and `GET /check` work the same way. After `/toggle` or `/start`, `?opens=phone` leaves out the ring, and `?windows=no&facts=no` shows less in it. `python tests\run_all.py` runs the automated tests. They need Windows, but no phone or TV. GitHub builds and tests the app on every push.
 
 ## Security
 
-- The listener answers only the phone's IP address, and only with the right token. The firewall rule blocks everyone else before that.
+- The listener answers only the phone's IP address, and only with the right token. The firewall rule blocks everyone else before that. With the token, the laptop itself may ask how it is and turn it off, which the phone can't.
 - The app works only on the Wi-Fi where the laptop is, and sends the token only after the laptop has proved that it knows it.
 - The token travels over plain HTTP, so your Wi-Fi password is what keeps it private. All it can do is open and close the ring and the mirror, and switch windows.
-- The ring's page is served only inside the laptop, at an address that changes with every start. Pictures of your windows stay in memory and are dropped when the ring closes.
+- The pages of the ring and of the laptop's app are served only inside the laptop, at addresses that change with every start. Pictures of your windows stay in memory and are dropped when the ring closes.
 - The app asks for no access to your location, files or screen. Its settings can only be changed in the app and over adb.
 - Wireless adb is the bigger door. While it is on, anyone on your Wi-Fi can ask to connect, and the phone shows a prompt. Never approve one you didn't expect. Restarting the phone turns it off.
 - `config.ini` holds the token and is never committed.
