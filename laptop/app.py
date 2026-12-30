@@ -16,6 +16,7 @@ import sys
 import tempfile
 import threading
 import time
+import winreg
 from ctypes import wintypes
 from pathlib import Path
 
@@ -39,6 +40,7 @@ SWP_NOZORDER, SWP_NOACTIVATE = 4, 0x10
 SPI_GETWORKAREA = 0x30
 MB_ICONERROR = 0x10
 ALREADY_EXISTS = 183
+WM_CLOSE = 0x10
 FILES = {"": ("app.html", "text/html; charset=utf-8"), "app.css": ("app.css", "text/css; charset=utf-8"),
          "app.js": ("app.js", "text/javascript; charset=utf-8"), "saira.ttf": ("saira.ttf", "font/ttf"),
          "icon.svg": ("icon.svg", "image/svg+xml")}
@@ -57,6 +59,8 @@ _user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
 _user32.IsWindow.argtypes = _user32.IsIconic.argtypes = _user32.IsWindowVisible.argtypes = [wintypes.HWND]
 _user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
 _user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND] + [ctypes.c_int] * 4 + [wintypes.UINT]
+_user32.GetWindowPlacement.argtypes = _user32.SetWindowPlacement.argtypes = [wintypes.HWND, ctypes.c_void_p]
+_user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
 _kernel32.CreateMutexW.restype = wintypes.HANDLE
 _kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
 
@@ -319,14 +323,28 @@ def find_window(belongs):
     return found[0] if found else None
 
 
-def open_window(url, profile, where=None, timeout=20):
-    """Returns (Edge, its window)."""
+def is_light(look):
+    if look != LOOKS[0]:
+        return look == "light"
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize") as key:
+            return winreg.QueryValueEx(key, "AppsUseLightTheme")[0] != 0
+    except OSError:
+        return True
+
+
+def open_window(url, profiles, look=LOOKS[0], where=None, timeout=20):
+    """Returns (Edge, its window). Each look has its own profiles, because the frame's colour is a setting of Edge."""
     size = [round(length * scale()) for length in SIZE]
     area = wintypes.RECT()
     _user32.SystemParametersInfoW(SPI_GETWORKAREA, 0, ctypes.byref(area), 0)  # the main screen without the taskbar
     size[1] = min(size[1], area.bottom - area.top)
     x, y = where or ((area.left + area.right - size[0]) // 2, (area.top + area.bottom - size[1]) // 2)
-    for folder in (profile / "1", profile / "2"):  # after closing, Edge can keep its folder for some seconds
+    for folder in (profiles / f"{look}-1", profiles / f"{look}-2"):  # after closing, Edge can keep its folder for some seconds
+        settings = folder / "Default" / "Preferences"
+        if not settings.exists():
+            settings.parent.mkdir(parents=True, exist_ok=True)
+            settings.write_text(json.dumps({"browser": {"theme": {"color_scheme2": LOOKS.index(look)}}}), "utf-8")
         proc = subprocess.Popen(
             [page.find_edge(), f"--user-data-dir={folder}", *page.ONLY_OUR_PAGE, f"--app={url}",
              # Edge counts in units that grow with the screen's scale.
@@ -343,6 +361,30 @@ def open_window(url, profile, where=None, timeout=20):
             proc.kill()
             raise page.PageError(f"Edge opened no window within {timeout:g} seconds.")
     raise page.PageError("Edge ended without opening a window.")
+
+
+def change_frame(window, url, profiles, look):
+    """Edge reads the frame's colour only when it starts, so a new window takes the place of this one."""
+    place = (wintypes.UINT * 11)(44)  # a WINDOWPLACEMENT, which starts with its size
+    area = wintypes.RECT()
+    _user32.GetWindowRect(wintypes.HWND(window), ctypes.byref(area))
+    try:
+        _, new = open_window(url, profiles, look, (area.left, area.top))
+    except (page.PageError, OSError) as err:
+        log.warning("The frame keeps its colour until the next time: %s", err)
+        return window
+    if _user32.GetWindowPlacement(window, place):
+        _user32.SetWindowPlacement(new, place)
+        dress(new)
+    else:  # it was closed meanwhile
+        window = new
+    _user32.PostMessageW(window, WM_CLOSE, 0, 0)
+    return new
+
+
+def dress(window):
+    taskbar.own_button(window, TITLE, f'"{Path(sys.executable).with_name("pythonw.exe")}" "{Path(__file__).resolve()}"', ICON)
+    bring_to_front(window)
 
 
 def scale():
@@ -370,17 +412,20 @@ def main():
     server = _Server(app)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     app.start()
+    profiles, look = Path(tempfile.gettempdir()) / "flickCast-app", app.shown["look"]
     try:
-        _, window = open_window(server.url, Path(tempfile.gettempdir()) / "flickCast-app")
+        _, window = open_window(server.url, profiles, look)
     except (page.PageError, OSError) as err:
         log.error("%s", err)
         _user32.MessageBoxW(None, f"flickCast could not open its window. {err}", TITLE, MB_ICONERROR)
         return 1
-    taskbar.own_button(window, TITLE, f'"{Path(sys.executable).with_name("pythonw.exe")}" "{Path(__file__).resolve()}"', ICON)
-    bring_to_front(window)
+    dress(window)
     app.asleep = lambda: bool(_user32.IsIconic(window))
     while _user32.IsWindow(window):
         time.sleep(0.2)
+        before, look = look, app.shown["look"]
+        if look != before and is_light(look) != is_light(before):
+            window = change_frame(window, server.url, profiles, look)
     _kernel32.CloseHandle(mutex)  # the next one can open while this one tidies up
     app.end()
     return 0

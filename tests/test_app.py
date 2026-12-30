@@ -346,6 +346,14 @@ class AppCase(MakesApps, unittest.TestCase):
             shown.choose_look("light")
         self.assertEqual(shown.shown["look"], "light")
 
+    def test_only_light_and_dark_need_another_frame(self):
+        with mock.patch.object(app.winreg, "QueryValueEx", return_value=(0, 4)):
+            self.assertEqual([app.is_light(look) for look in app.LOOKS], [False, True, False])
+        with mock.patch.object(app.winreg, "QueryValueEx", return_value=(1, 4)):
+            self.assertEqual([app.is_light(look) for look in app.LOOKS], [True, True, False])
+        with mock.patch.object(app.winreg, "QueryValueEx", side_effect=FileNotFoundError):
+            self.assertTrue(app.is_light("windows"))
+
     def test_leaves_no_adb_behind(self):
         # (runs before the app, power at the start, power at the end) -> whether adb is ended
         for before, power, after, ended in ((False, OFF, OFF, True), (True, OFF, OFF, False), (True, ON, OFF, True),
@@ -410,7 +418,7 @@ class AppPageCase(MakesApps, unittest.TestCase):
                                    "--dump-dom", self.server.url], capture_output=True, timeout=60)
         shown = done.stdout.decode("utf-8", "replace")
         for text in (">Off<", "Flicks do nothing until you turn it on.", "Looking for it", "LG TV", "flickCast opens here",
-                     ' data-look="light"', 'content="rgb(255, 255, 255)"'):  # the last one is the frame of the window
+                     ' data-look="light"'):
             self.assertIn(text, shown)
 
 
