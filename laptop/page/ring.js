@@ -8,9 +8,11 @@
 
 // Times on the opening's own clock, in ms: the opening screen, then the ring unfolds from UNFOLD to DONE.
 const UNFOLD = 2100, SHORT = UNFOLD - 260, DONE = UNFOLD + 1300;
-const EMBER = '#FF3A0D';
-// As in ring.css. page: what everything stands on. ink: words, and light at its brightest. panel: a card without a picture.
-const colors = { page: '#000000', ink: '#FFFFFF', panel: '#14181A', phone: EMBER, window: '#9BE4FF', close: '#FFFFFF' };
+// As in ring.css. page: what everything stands on. ink: words, and light at its brightest. panel: a card without
+// a picture. back: what a picture fades to when it stands aside. rim: the edge of the card in front.
+const DARK = { page: '#000000', ink: '#FFFFFF', panel: '#14181A', back: '#000000', rim: null, phone: '#FF3A0D', window: '#9BE4FF', close: '#FFFFFF' };
+const LIGHT = { page: '#FFFFFF', ink: '#000000', panel: '#E1E8EB', back: '#D9E1E5', rim: '#C3CCD0', phone: '#EB2E00', window: '#007AAB', close: '#000000' };
+let colors = DARK;
 // size: of the card in front. full: how wide it is when it fills the screen. reach: how far the ring
 // goes to the sides, because a narrow card in front lets its neighbours come closer.
 // cuts: how much of the edge is cut off [upper left, lower right], in front and aside.
@@ -219,7 +221,7 @@ function draw() {
       if (open > 0) veil = 1 - lit;
       const x = to * long * (SLANT + 0.28), y = to * long * (0.28 * SLANT - 1);
       put(half.box, { transform: `translate(${step(x, 0.5)}px,${step(y, 0.5)}px)` });
-      put(half.back, { visibility: through ? 'hidden' : 'inherit' });
+      put(half.back, { visibility: through ? 'hidden' : 'inherit', opacity: colors === LIGHT ? step(fade) : 1 }); // black on black needs no fading
       put(half.view, { opacity: step(open > 0 ? fade : lit * fade) });
       if (half.cross) put(half.cross, { opacity: open > 0 ? '0' : step(0.9 * mix(1, 0.5, is.back) * fade, 0.04) });
       const shine = Math.max(glare, (facing ? 1 : 0.5) * (1 - is.back * 0.55)) * clamp((1 - open) * 1.6) * (rising ? loose : 1) * fade;
@@ -230,7 +232,7 @@ function draw() {
       const hidden = open > 0 && open < 1;
       veiled = hidden;
       if (hidden) {
-        const look = { opacity: step(veil), background: through && block > 0 ? EMBER : colors.page };
+        const look = { opacity: step(veil), background: through && block > 0 ? colors.phone : colors.page };
         // A little larger than the card, or its edges would show.
         const [w, h] = size, over = (from, to) => strip(w / 2 + 1 + from, 0, h + 2, to - from, h / 2 + 1);
         put($('veil'), { transform: is.place, left: `${640 - w / 2 - 1}px`, top: `${MIDDLE - h / 2 - 1}px`, width: `${w + 2}px`, height: `${h + 2}px` });
@@ -384,7 +386,7 @@ const fills = (kind, [w, h]) => (kind === 'phone' ? h > w : w / h > 1.2 && w / h
 /** Draws what is on a card: a picture of the window, or else its icon. */
 function fill(c, card, w, h) {
   const { view, sign, kind } = card;
-  c.fillStyle = kind === 'close' ? colors.close : kind === 'phone' && !view ? EMBER : colors.panel;
+  c.fillStyle = kind === 'close' ? colors.close : kind === 'phone' && !view ? colors.phone : colors.panel;
   c.fillRect(0, 0, w, h);
   if (kind === 'close') {
     c.fillStyle = colors.page;
@@ -438,11 +440,12 @@ function dress(card) {
       c.setTransform(dots, 0, 0, dots, -x1, -y1);
       work(c);
     };
-    on(half.back, (c) => { c.fillStyle = colors.page; c.fill(shadow); }); // the page's colour that shines through the closed cut would show as a line
+    on(half.back, (c) => { c.fillStyle = colors.back; c.fill(shadow); }); // what shines through the closed cut would show as a line
     on(half.view, (c) => {
       c.save();
       fill(c, card, w, h);
       c.restore();
+      if (colors.rim && !card.aside) { Object.assign(c, { strokeStyle: colors.rim, lineWidth: 2 }); c.stroke(new Path2D(path(outline(w, h, cuts[0])))); }
       trim(c, shape);
       if (card.aside) { Object.assign(c, { strokeStyle: colors[card.kind], lineWidth: 1.6, globalAlpha: Math.min(1, 0.8 / card.loud) }); c.stroke(shape); }
     });
@@ -451,14 +454,15 @@ function dress(card) {
 }
 
 const tiny = Object.assign(make('canvas'), { width: 16, height: 9 }).getContext('2d', { willReadFrequently: true });
-/** Bright pictures are held back while they stand aside, so that nothing outshines the card in front. */
+/** Bright pictures, or dark ones on a white page, are held back while they stand aside, so that nothing outshines the card in front. */
 function loudness(view) {
   tiny.drawImage(view, 0, 0, 16, 9);
   const dots = tiny.getImageData(0, 0, 16, 9).data;
   tiny.clearRect(0, 0, 16, 9); // nothing of a window may stay
   let light = 0;
   for (let i = 0; i < dots.length; i += 4) light += dots[i] * 0.3 + dots[i + 1] * 0.59 + dots[i + 2] * 0.11;
-  return 1 - 0.4 * clamp((light / 144 / 255 - 0.35) / 0.4);
+  light /= 144 * 255;
+  return 1 - 0.4 * clamp(((colors === LIGHT ? 1 - light : light) - 0.35) / 0.4);
 }
 
 /** Gets the pictures of a card. Until they are here it looks as before. */
@@ -548,6 +552,15 @@ function show(card) {
   return ready;
 }
 
+/** Puts on the light or the dark look. What is drawn already gets its new colours too. */
+function wear(light) {
+  if (colors === (light ? LIGHT : DARK)) return;
+  colors = light ? LIGHT : DARK;
+  document.documentElement.classList.toggle('light', light);
+  write();
+  for (const card of cards) { card.loud = card.view && card.kind === 'window' ? loudness(card.view) : 1; dress(card); }
+}
+
 /** The big name of the opening screen, as a picture like everything that moves. */
 function write() {
   for (const name of document.querySelectorAll('.name')) {
@@ -616,6 +629,7 @@ const orders = {
   async open(order) {
     Object.assign(v, { beam: 1, wave: 1, ms: DONE, pos: order.at, speed: 0, flash: 0, zoom: 0, kick: 1 });
     mode = 'ring'; full = hurry = armed = waiting = false; warming = true; at = lead = order.at; shown = null;
+    wear(!!order.light);
     explain('');
     deal(order.cards);
     show(cards[wrap(at)]);
@@ -647,6 +661,7 @@ const orders = {
   },
   // Mostly sent while the page is out of sight: its picture has to be the new one when it comes back.
   async prepare(order) {
+    wear(!!order.light);
     deal(order.cards);
     Object.assign(v, { ms: DONE, beam: 1, wave: 1, pos: order.at, speed: 0, flash: 0, zoom: order.zoomed ? 1 : v.zoom, kick: 1 });
     at = lead = order.at; mode = 'item'; armed = waiting = false;
