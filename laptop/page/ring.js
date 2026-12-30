@@ -283,6 +283,7 @@ function draw() {
   put($('guide'), seen(info));
   const down = `translateY(${((1 - side) * -40).toFixed(1)}px)`;
   put($('clock'), { transform: down, ...seen(side) });
+  put($('playing'), { opacity: calm.toFixed(3) }); // a long name would run onto the phone
   put($('power'), { transform: down, ...seen(side) });
   $('playing').classList.toggle('rest', side === 0);
 
