@@ -27,7 +27,7 @@ import local
 import page
 import taskbar
 from adb import Adb, AdbError
-from desktop import bring_to_front, wait_until
+from desktop import activate, bring_to_front, wait_until
 from settings import DEFAULT_CONFIG, ConfigError, number, require_token
 from switch import OFF, ON, TAKEN, Switch, SwitchError
 
@@ -334,7 +334,7 @@ def is_light(look):
         return True
 
 
-def open_window(url, profiles, look=LOOKS[0], where=None, wanted=lambda: True, timeout=20):
+def open_window(url, profiles, look=LOOKS[0], where=None, wanted=lambda edge: True, timeout=20):
     """Returns (Edge, its window). Each look has its own profiles, because the frame's colour is a setting of Edge."""
     size = [round(length * scale()) for length in SIZE]
     area = wintypes.RECT()
@@ -353,8 +353,8 @@ def open_window(url, profiles, look=LOOKS[0], where=None, wanted=lambda: True, t
              "--disable-features=Translate,msHubApps,msEdgeSidebarV2,msImplicitSignin"],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         page.end_with_us(proc)
-        wait_until(lambda: proc.poll() is not None or find_window(lambda pid: pid == proc.pid) or not wanted(), timeout)
-        if not wanted():
+        wait_until(lambda: proc.poll() is not None or find_window(lambda pid: pid == proc.pid) or not wanted(proc), timeout)
+        if not wanted(proc):
             proc.kill()
             raise page.PageError("It was closed meanwhile.")
         window = find_window(lambda pid: pid == proc.pid)
@@ -373,12 +373,24 @@ def change_frame(window, url, profiles, look):
     place = (wintypes.UINT * 11)(44)  # a WINDOWPLACEMENT, which starts with its size
     area = wintypes.RECT()
     _user32.GetWindowRect(wintypes.HWND(window), ctypes.byref(area))
+    in_use = window
+
+    def wanted(edge):
+        """Edge takes the keyboard for a new window, but by now someone may be typing in another one."""
+        nonlocal in_use
+        now = _user32.GetForegroundWindow()
+        if page.process_of(now) != edge.pid:
+            in_use = now or in_use
+        elif in_use != window:
+            activate(in_use)
+        return _user32.IsWindow(window)
+
     try:
-        _, new = open_window(url, profiles, look, (area.left, area.top), lambda: _user32.IsWindow(window))
+        _, new = open_window(url, profiles, look, (area.left, area.top), wanted)
     except (page.PageError, OSError) as err:
         log.warning("The window keeps its frame: %s", err)
         return None
-    in_front = _user32.GetForegroundWindow() in (window, new)
+    in_front = in_use == window
     if _user32.GetWindowPlacement(window, place):
         if place[2] == SW_SHOWNORMAL and not in_front:
             place[2] = SW_SHOWNOACTIVATE
@@ -386,8 +398,9 @@ def change_frame(window, url, profiles, look):
     dress(new)
     if in_front:
         bring_to_front(new)
-    else:  # right behind the old one, because someone works in another window by now
-        _user32.SetWindowPos(new, window, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE)
+    else:
+        _user32.SetWindowPos(new, window, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE)  # right behind the old one
+        activate(in_use)
     _user32.PostMessageW(window, WM_CLOSE, 0, 0)
     return new
 
