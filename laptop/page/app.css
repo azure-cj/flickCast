@@ -1,51 +1,57 @@
 /* The look of the ring: black, and light that is cut at one angle. Ice blue is the laptop and what
    can be pressed, orange the phone and what goes wrong. */
 @font-face { font-family: Saira; src: url(saira.ttf); font-weight: 100 900; font-stretch: 50% 125%; font-display: block }
-:root { color-scheme: dark; --ice: #9BE4FF; --ember: #FF3A0D; --soft: #A3AEB3; --raised: #1D2224; --off: #343B3E }
+:root {
+  color-scheme: dark;
+  --page: #000; --ink: #FFF; --soft: #A3AEB3; --raised: #1D2224; --off: #343B3E;
+  --knob: #5E676B; --knob-near: #A3AEB3; /* near: the mouse is over it */
+  --ice: #9BE4FF; --ice-near: #C3EFFF; --press: #9BE4FF; --screen: #9BE4FF;
+  --ember: #FF3A0D; --wrong: #FF3A0D;
+}
 * { box-sizing: border-box; margin: 0 }
-html { background: #000 }
-body { color: #FFF; font: 400 16px/23px Saira, 'Segoe UI', sans-serif; user-select: none }
+html { background: var(--page) }
+body { color: var(--ink); font: 400 16px/23px Saira, 'Segoe UI', sans-serif; user-select: none }
 main { max-width: 560px; min-height: 100vh; margin: 0 auto; padding: 24px 24px 20px; display: flex; flex-direction: column }
 button { border: 0; padding: 0; background: none; color: inherit; font: inherit; cursor: pointer }
 button:disabled { cursor: default }
-button:focus-visible { outline: 3px solid #FFF; outline-offset: 4px }
+button:focus-visible { outline: 3px solid var(--ink); outline-offset: 4px }
 
 /* The switch. --cut is how far the slant goes to the side, over the height of the switch. */
-#switch { --high: 168px; --cut: 37px; --knob: 158px; display: block; width: 100%; height: var(--high) }
+#switch { --high: 168px; --cut: 37px; --grip: 158px; display: block; width: 100%; height: var(--high) }
 #track, #knob, #knob span { clip-path: polygon(var(--cut) 0, 100% 0, calc(100% - var(--cut)) 100%, 0 100%) }
 #track { position: relative; display: block; height: 100%; overflow: hidden; background: var(--raised); transition: background .15s }
 #light { position: absolute; inset: 0; background: var(--ice); transform: translateX(-101%); transition: transform .32s cubic-bezier(.3, .9, .3, 1) }
-#knob { position: absolute; top: 0; left: 0; width: var(--knob); height: 100%; background: #000; transition: left .32s cubic-bezier(.3, .9, .3, 1) }
-#knob span { position: absolute; top: 0; bottom: 0; left: -7px; right: 7px; background: #5E676B; transition: background .2s }
+#knob { position: absolute; top: 0; left: 0; width: var(--grip); height: 100%; background: var(--page); transition: left .32s cubic-bezier(.3, .9, .3, 1) }
+#knob span { position: absolute; top: 0; bottom: 0; left: -7px; right: 7px; background: var(--knob); transition: background .2s }
 #word {
-  position: absolute; top: 0; left: calc(var(--knob) - 8px); right: 26px; height: 100%; padding-top: 4px;
+  position: absolute; top: 0; left: calc(var(--grip) - 8px); right: 26px; height: 100%; padding-top: 4px;
   font: 900 ultra-condensed 148px/var(--high) Saira, 'Segoe UI', sans-serif; text-align: center; white-space: nowrap;
 }
-#switch:not(:disabled):hover #knob span { background: #A3AEB3 }
+#switch:not(:disabled):hover #knob span { background: var(--knob-near) }
 
 /* On: the light has followed the knob to the other end. */
 .lit #light { transform: none }
-.lit #knob { left: calc(100% - var(--knob)) }
-.lit #knob span { left: 7px; right: -7px; background: #FFF }
-.lit #word { left: 26px; right: calc(var(--knob) - 8px); color: #000 }
-#switch.lit:not(:disabled):hover #knob span { background: #FFF }
-#switch.lit:not(:disabled):hover #light { background: #C3EFFF }
+.lit #knob { left: calc(100% - var(--grip)) }
+.lit #knob span { left: 7px; right: -7px; background: var(--ink) }
+.lit #word { left: 26px; right: calc(var(--grip) - 8px); color: #000 }
+#switch.lit:not(:disabled):hover #knob span { background: var(--ink) }
+#switch.lit:not(:disabled):hover #light { background: var(--ice-near) }
 .busy #word { font-size: 78px }
 .busy #light { animation: wait .7s ease-in-out infinite alternate }
 @keyframes wait { to { opacity: .45 } }
 
-#line { margin-top: 14px; min-height: 23px; color: #FFF; user-select: text; overflow-wrap: anywhere }
+#line { margin-top: 14px; min-height: 23px; user-select: text; overflow-wrap: anywhere }
 
 header { margin-top: 30px; display: flex; align-items: center; justify-content: space-between }
 h1 { font: 900 ultra-condensed 44px/44px Saira, 'Segoe UI', sans-serif }
-#check { padding: 6px 26px 7px; background: var(--raised); color: var(--ice); font-weight: 600; clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%) }
+#check { padding: 6px 26px 7px; background: var(--raised); color: var(--press); font-weight: 600; clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%) }
 #check:not(:disabled):hover { background: var(--ice); color: #000 }
-#check:focus-visible { outline: 0; background: #FFF; color: #000 } /* an outline would be cut off */
+#check:focus-visible { outline: 0; background: var(--ink); color: var(--page) } /* an outline would be cut off */
 #check:disabled { color: var(--soft) }
 
-#says { margin: 10px 0 4px; font-weight: 500; color: var(--ice); user-select: text; overflow-wrap: anywhere }
+#says { margin: 10px 0 4px; font-weight: 500; color: var(--press); user-select: text; overflow-wrap: anywhere }
 #says:empty { display: none }
-#says.wrong { color: var(--ember) }
+#says.wrong { color: var(--wrong) }
 
 ul { list-style: none; padding: 0; margin-top: 8px }
 li { display: grid; grid-template-columns: 16px 1fr auto; column-gap: 16px; align-items: center; padding: 11px 0 }
@@ -57,8 +63,8 @@ li b { color: var(--ember); font: 900 ultra-condensed 40px/34px Saira, 'Segoe UI
 li b:empty { display: none }
 li b::after { content: ''; display: block; height: 3px; margin-top: 4px; background: linear-gradient(90deg, currentColor var(--level), var(--off) var(--level)) }
 .phone { --colour: var(--ember) }
-.screen { --colour: var(--ice) }
+.screen { --colour: var(--screen) }
 .other { --colour: var(--soft) }
 .off, .problem { --colour: var(--off) }
-.problem p { color: var(--ember) }
+.problem p { color: var(--wrong) }
 
