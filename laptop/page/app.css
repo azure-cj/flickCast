@@ -47,7 +47,7 @@ button:focus-visible { outline: 3px solid var(--ink); outline-offset: 4px }
 
 #line { margin-top: 14px; min-height: 23px; user-select: text; overflow-wrap: anywhere }
 
-header { margin-top: 30px; display: flex; align-items: center; justify-content: space-between }
+header { margin-top: 20px; display: flex; align-items: center; justify-content: space-between }
 h1 { font: 900 ultra-condensed 44px/44px Saira, 'Segoe UI', sans-serif }
 #check { padding: 6px 26px 7px; background: var(--raised); color: var(--press); font-weight: 600; clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%) }
 #check:not(:disabled):hover { background: var(--ice); color: #000 }
@@ -59,7 +59,7 @@ h1 { font: 900 ultra-condensed 44px/44px Saira, 'Segoe UI', sans-serif }
 #says.wrong { color: var(--wrong) }
 
 ul { list-style: none; padding: 0; margin-top: 8px }
-li { display: grid; grid-template-columns: 16px 1fr auto; column-gap: 16px; align-items: center; padding: 11px 0 }
+li { display: grid; grid-template-columns: 16px 1fr auto; column-gap: 16px; align-items: center; padding: 8px 0 }
 li i { align-self: stretch; margin: 2px 0; background: var(--colour); clip-path: polygon(10px 0, 100% 0, 6px 100%, 0 100%) }
 li h2 { font-size: 18px; line-height: 24px; font-weight: 600; unicode-bidi: plaintext; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 li div { min-width: 0 }
@@ -73,7 +73,7 @@ li b::after { content: ''; display: block; height: 3px; margin-top: 4px; backgro
 .off, .problem { --colour: var(--off) }
 .problem p { color: var(--wrong) }
 
-#look { margin-top: auto; padding-top: 24px; display: flex; align-items: center; color: var(--soft); font-size: 15px; line-height: 20px }
+#look { margin-top: auto; padding-top: 16px; display: flex; align-items: center; color: var(--soft); font-size: 15px; line-height: 20px }
 #looks { margin-right: auto }
 #look label { position: relative; cursor: pointer }
 #look input { position: absolute; inset: 0; opacity: 0; cursor: pointer }
