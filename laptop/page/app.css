@@ -80,4 +80,4 @@ li b::after { content: ''; display: block; height: 3px; margin-top: 4px; backgro
 #look label span { display: block; padding: 5px 16px 6px; clip-path: polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%) }
 #look label:hover span { color: var(--ink) }
 #look :checked + span { background: var(--raised); color: var(--ink); font-weight: 600 }
-#look :focus-visible + span { background: var(--ink); color: var(--page) }
+#look label :focus-visible + span { background: var(--ink); color: var(--page) }
