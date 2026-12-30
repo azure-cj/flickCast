@@ -257,7 +257,7 @@ function draw() {
   put($('planes'), { 'z-index': v.zoom > 0 ? 70 : 60 }); // under the words while the ring shows
   $('planes').classList.toggle('burn', !busy && mode === 'ring');
   const free = opened > 0 && zoom < 1;
-  put($('moat'), { visibility: free ? 'visible' : 'hidden', ...(free && { transform: strip(left - 16, middle - tall - 6, Math.min(middle + tall + 4, FLOOR + DEEP - 5), right - left + 32) }) });
+  put($('moat'), { visibility: free ? 'visible' : 'hidden', ...(free && { transform: strip(left - 16, middle - tall - 14, Math.min(middle + tall + 4, FLOOR + DEEP - 5), right - left + 32) }) });
 
   Object.assign(floor, { seen: late(200, 900) * (1 - zoom), rx: spread * 0.98, y: FLOOR - 9 * clamp((spread - 530) / 82), opened, sweep: sweeping ? sweep : null, tone: glow.background });
   paint(last);
