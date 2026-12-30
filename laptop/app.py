@@ -35,8 +35,8 @@ log = logging.getLogger("flickcast.app")
 
 TITLE = "flickCast"
 SIZE = 460, 696
-SW_RESTORE = 9
-SWP_NOZORDER, SWP_NOACTIVATE = 4, 0x10
+SW_SHOWNORMAL, SW_SHOWNOACTIVATE, SW_RESTORE = 1, 4, 9
+SWP_NOSIZE, SWP_NOMOVE, SWP_NOZORDER, SWP_NOACTIVATE = 1, 2, 4, 0x10
 SPI_GETWORKAREA = 0x30
 MB_ICONERROR = 0x10
 ALREADY_EXISTS = 183
@@ -60,6 +60,7 @@ _user32.IsWindow.argtypes = _user32.IsIconic.argtypes = _user32.IsWindowVisible.
 _user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
 _user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND] + [ctypes.c_int] * 4 + [wintypes.UINT]
 _user32.GetWindowPlacement.argtypes = _user32.SetWindowPlacement.argtypes = [wintypes.HWND, ctypes.c_void_p]
+_user32.GetForegroundWindow.restype = wintypes.HWND
 _user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
 _kernel32.CreateMutexW.restype = wintypes.HANDLE
 _kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
@@ -374,9 +375,16 @@ def change_frame(window, url, profiles, look):
     except (page.PageError, OSError) as err:
         log.warning("The window keeps its frame: %s", err)
         return None
+    in_front = _user32.GetForegroundWindow() in (window, new)
     if _user32.GetWindowPlacement(window, place):
+        if place[2] == SW_SHOWNORMAL and not in_front:
+            place[2] = SW_SHOWNOACTIVATE
         _user32.SetWindowPlacement(new, place)
         dress(new)
+        if in_front:
+            bring_to_front(new)
+        else:  # right behind the old one, because someone works in another window by now
+            _user32.SetWindowPos(new, window, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE)
     else:  # it was closed meanwhile
         window = new
     _user32.PostMessageW(window, WM_CLOSE, 0, 0)
@@ -385,7 +393,6 @@ def change_frame(window, url, profiles, look):
 
 def dress(window):
     taskbar.own_button(window, TITLE, f'"{Path(sys.executable).with_name("pythonw.exe")}" "{Path(__file__).resolve()}"', ICON)
-    bring_to_front(window)
 
 
 def scale():
@@ -421,6 +428,7 @@ def main():
         _user32.MessageBoxW(None, f"flickCast could not open its window. {err}", TITLE, MB_ICONERROR)
         return 1
     dress(window)
+    bring_to_front(window)
     app.asleep = lambda: bool(_user32.IsIconic(window))
     framed, again = look, 0  # the look that the window was opened for
     while _user32.IsWindow(window):
