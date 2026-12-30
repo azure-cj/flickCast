@@ -49,8 +49,8 @@ body.mouse { cursor: default }
 #inside { z-index: 62; color: var(--page) }
 #outside, #inside, #block { will-change: opacity }
 .name { position: absolute; left: 0; top: 210px; width: 1280px; height: 340px }
-#mark { position: absolute; left: 570px; top: 70px; stroke: var(--page) }
-#mark path + path { stroke: var(--ink) }
+#mark { position: absolute; left: 570px; top: 70px; stroke: #000 }
+#mark path + path { stroke: #FFF }
 .hello { position: absolute; left: 0; right: 0; top: 606px; text-align: center; font-size: 24px; line-height: 32px }
 
 .side { position: absolute; top: 24px; z-index: 71; will-change: transform, opacity }
