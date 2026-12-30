@@ -1,5 +1,7 @@
 # Holds your token and addresses.
 config.ini
+# How the window of the laptop's app looks.
+look.txt
 logs/
 __pycache__/
 

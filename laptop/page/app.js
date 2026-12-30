@@ -39,9 +39,21 @@ function show(state) {
 
   at('says').classList.toggle('wrong', !state.fine);
   set(at('says'), state.says);
+
+  document.documentElement.dataset.look = state.look;
+  document.querySelector(`#look [value=${state.look}]`).checked = true;
+  colourFrame();
 }
 
+/* The frame of the window gets the colour of the page. */
+function colourFrame() {
+  document.querySelector('[name=theme-color]').content = getComputedStyle(document.documentElement).backgroundColor;
+}
+matchMedia('(prefers-color-scheme: light)').onchange = colourFrame;
+colourFrame();
+
 const order = what => fetch('order', { method: 'POST', body: what });
+at('look').onchange = event => fetch('look', { method: 'POST', body: event.target.value });
 at('switch').onclick = event => order(event.currentTarget.classList.contains('lit') ? 'off' : 'on');
 at('check').onclick = () => order('check');
 document.oncontextmenu = event => { if (!String(getSelection())) event.preventDefault(); };

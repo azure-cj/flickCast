@@ -325,6 +325,27 @@ class AppCase(MakesApps, unittest.TestCase):
         shown.look_at_power()
         self.assertIn("listener.py init", shown.shown["line"])
 
+    def test_the_look_is_remembered(self):
+        def opened_again():
+            return app.App(self.config, None).shown["look"]
+
+        shown = self.make()
+        self.assertEqual(shown.shown["look"], "windows")
+        for look in ("light", "dark", "windows"):
+            shown.choose_look(look)
+            self.assertEqual((shown.shown["look"], opened_again()), (look, look))
+        shown.choose_look("dark")
+        shown.choose_look("pink")
+        self.assertEqual((shown.shown["look"], opened_again()), ("dark", "dark"))
+        for junk in (b"pink", b"\xff\xfe"):
+            shown.look_file.write_bytes(junk)
+            self.assertEqual(opened_again(), "windows")
+        shown.look_file.unlink()
+        shown.look_file.mkdir()  # nothing can be saved there
+        with self.assertLogs("flickcast.app", "WARNING"):
+            shown.choose_look("light")
+        self.assertEqual(shown.shown["look"], "light")
+
     def test_leaves_no_adb_behind(self):
         # (runs before the app, power at the start, power at the end) -> whether adb is ended
         for before, power, after, ended in ((False, OFF, OFF, True), (True, OFF, OFF, False), (True, ON, OFF, True),
@@ -364,18 +385,23 @@ class AppPageCase(MakesApps, unittest.TestCase):
             self.assertEqual(self.ask("GET", start + name), (200, (page.FOLDER / file).read_bytes()))
         self.assertEqual(json.loads(self.ask("GET", start + "state?after=-1")[1])["power"], OFF)
         for method, path, host in (("GET", "/", None), ("GET", start + "../app.py", None), ("GET", start, "example.com"),
-                                   ("POST", "/order", None), ("POST", start + "order", "example.com"), ("POST", start + "x", None)):
+                                   ("POST", "/order", None), ("POST", start + "order", "example.com"),
+                                   ("POST", start + "look", "example.com"), ("POST", start + "x", None)):
             self.assertEqual(self.ask(method, path, host, "on" if method == "POST" else None)[0], 404, (method, path, host))
         self.assertEqual(self.switch.power, OFF)
         version = self.app.version
         self.assertEqual(self.ask("POST", start + "order", body="on")[0], 204)
         self.assertNotEqual(json.loads(self.ask("GET", f"{start}state?after={version}")[1])["version"], version)
+        self.assertEqual(self.ask("POST", start + "look", body="light")[0], 204)
+        self.assertEqual(json.loads(self.ask("GET", start + "state?after=-1")[1])["look"], "light")
+        self.assertIn(b' data-look="light">', self.ask("GET", start)[1])  # it opens in that look
 
     def test_shows_what_the_app_knows(self):
         try:
             edge = page.find_edge()
         except page.PageError as err:
             self.skipTest(str(err))
+        self.app.choose_look("light")
         # Edge prints the page once nothing is on its way any more, so only the first question gets an answer.
         answers = [self.app.wait(-1)]
         self.app.wait = lambda after: answers.pop()
@@ -383,7 +409,8 @@ class AppPageCase(MakesApps, unittest.TestCase):
             done = subprocess.run([edge, "--headless=new", f"--user-data-dir={folder}", "--no-first-run", "--virtual-time-budget=3000",
                                    "--dump-dom", self.server.url], capture_output=True, timeout=60)
         shown = done.stdout.decode("utf-8", "replace")
-        for text in (">Off<", "Flicks do nothing until you turn it on.", "Looking for it", "LG TV", "flickCast opens here"):
+        for text in (">Off<", "Flicks do nothing until you turn it on.", "Looking for it", "LG TV", "flickCast opens here",
+                     ' data-look="light"', 'content="rgb(255, 255, 255)"'):  # the last one is the frame of the window
             self.assertIn(text, shown)
 
 

@@ -33,7 +33,7 @@ from switch import OFF, ON, TAKEN, Switch, SwitchError
 log = logging.getLogger("flickcast.app")
 
 TITLE = "flickCast"
-SIZE = 460, 660
+SIZE = 460, 696
 SW_RESTORE = 9
 SWP_NOZORDER, SWP_NOACTIVATE = 4, 0x10
 SPI_GETWORKAREA = 0x30
@@ -43,6 +43,7 @@ FILES = {"": ("app.html", "text/html; charset=utf-8"), "app.css": ("app.css", "t
          "app.js": ("app.js", "text/javascript; charset=utf-8"), "saira.ttf": ("saira.ttf", "font/ttf"),
          "icon.svg": ("icon.svg", "image/svg+xml")}
 ICON = page.FOLDER.parent / "flickCast.ico"
+LOOKS = ("windows", "light", "dark")  # the first one: as light or dark as Windows
 
 NOT_PAIRED = r"No phone is paired yet. Plug it in by USB and run: python laptop\listener.py pair"
 NOT_INSTALLED = r"flickCast isn't set up on this laptop yet. Run: powershell -ExecutionPolicy Bypass -File laptop\install.ps1"
@@ -69,8 +70,11 @@ class App:
     def __init__(self, config=DEFAULT_CONFIG, log_file=listener.LOG_DIR / "listener.log", make_switch=Switch,
                  make_adb=listener.build_adb, find_displays=displays.list_displays):
         self.config, self.log_file = config, log_file
+        # Not in config.ini, which holds the token: with every change there, everything is read again.
+        self.look_file = config.with_name("look.txt")
         self.make_switch, self.make_adb, self.find_displays = make_switch, make_adb, find_displays
-        self.shown = {"power": "looking", "line": "", "phones": None, "screens": [], "busy": "", "says": "", "fine": True}
+        self.shown = {"power": "looking", "line": "", "phones": None, "screens": [], "busy": "", "says": "", "fine": True,
+                      "look": self._saved_look()}
         self.version = 0
         self.asleep = lambda: False  # whether nobody can see the window
         self._news = threading.Condition()
@@ -182,6 +186,24 @@ class App:
         if adb is self.adb:
             self.show(phones=[device.for_page() for device in found])
 
+    # --- light or dark ---
+
+    def _saved_look(self):
+        try:
+            look = self.look_file.read_text("utf-8").strip()
+        except (OSError, UnicodeDecodeError):
+            look = ""
+        return look if look in LOOKS else LOOKS[0]
+
+    def choose_look(self, look):
+        if look not in LOOKS:
+            return
+        self.show(look=look)
+        try:
+            self.look_file.write_text(look, "utf-8")
+        except OSError as err:
+            log.warning("The look will be forgotten: %s", err)
+
     # --- the buttons ---
 
     def order(self, do):
@@ -252,7 +274,10 @@ class _Handler(local.Handler):
             return
         if name in FILES:
             file, kind = FILES[name]
-            self.answer((page.FOLDER / file).read_bytes(), kind)
+            content = (page.FOLDER / file).read_bytes()
+            if not name:  # or it would start in the look of Windows and then change
+                content = content.replace(b'data-look="windows"', f'data-look="{self.server.app.shown["look"]}"'.encode(), 1)
+            self.answer(content, kind)
         elif after := re.fullmatch(r"state\?after=(-?\d{1,9})", name):
             self.answer(json.dumps(self.server.app.wait(int(after.group(1)))).encode(), "application/json")
         else:
@@ -262,10 +287,12 @@ class _Handler(local.Handler):
         name = self.name()
         if name is None:
             return
-        if name != "order":
+        app = self.server.app
+        do = {"order": app.order, "look": app.choose_look}.get(name)
+        if not do:
             self.send_error(404)
             return
-        self.server.app.order(self.body().decode("utf-8", "replace"))
+        do(self.body().decode("utf-8", "replace"))
         self.done()
 
 

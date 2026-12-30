@@ -3,7 +3,7 @@
    black, and what is read is darker, because ice blue and orange are too pale for letters there. */
 @font-face { font-family: Saira; src: url(saira.ttf); font-weight: 100 900; font-stretch: 50% 125%; font-display: block }
 :root {
-  color-scheme: light dark; /* as set in Windows */
+  color-scheme: light dark; /* the same as Windows */
   --page: light-dark(#FFF, #000); --ink: light-dark(#000, #FFF); --soft: light-dark(#566166, #A3AEB3);
   --raised: light-dark(#E1E8EB, #1D2224); --off: light-dark(#C3CCD0, #343B3E);
   --knob: light-dark(#75818A, #5E676B); --knob-near: light-dark(#566166, #A3AEB3); /* near: the mouse is over it */
@@ -11,6 +11,8 @@
   --press: light-dark(#00638F, #9BE4FF); --screen: light-dark(#0A9FD4, #9BE4FF);
   --ember: #FF3A0D; --wrong: light-dark(#C42600, #FF3A0D);
 }
+[data-look=light] { color-scheme: light }
+[data-look=dark] { color-scheme: dark }
 * { box-sizing: border-box; margin: 0 }
 html { background: var(--page) }
 body { color: var(--ink); font: 400 16px/23px Saira, 'Segoe UI', sans-serif; user-select: none }
@@ -71,3 +73,11 @@ li b::after { content: ''; display: block; height: 3px; margin-top: 4px; backgro
 .off, .problem { --colour: var(--off) }
 .problem p { color: var(--wrong) }
 
+#look { margin-top: auto; padding-top: 24px; display: flex; align-items: center; color: var(--soft); font-size: 15px; line-height: 20px }
+#looks { margin-right: auto }
+#look label { position: relative; cursor: pointer }
+#look input { position: absolute; inset: 0; opacity: 0; cursor: pointer }
+#look label span { display: block; padding: 5px 16px 6px; clip-path: polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%) }
+#look label:hover span { color: var(--ink) }
+#look :checked + span { background: var(--raised); color: var(--ink); font-weight: 600 }
+#look :focus-visible + span { background: var(--ink); color: var(--page) }
