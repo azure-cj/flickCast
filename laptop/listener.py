@@ -317,7 +317,9 @@ class Caster:
             if self.require_screen_on and wakefulness != "Awake":
                 raise ToggleError(409, "Ignored: the phone's screen is off.")
             connected = time.monotonic()
-            self.player.start(self.adb.serial, screen, self.start_timeout, covered)
+            # It takes over from the ring, so what is around it keeps the same colour.
+            self.player.start(self.adb.serial, screen, self.start_timeout, covered,
+                              background="FFF" if covered and self.ring.light else None)
         except (displays.DisplayError, AdbError, PlayerError) as err:
             raise ToggleError(502, str(err)) from err
         except OSError as err:

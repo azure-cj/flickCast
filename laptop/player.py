@@ -131,9 +131,10 @@ class Player:
             return None
         return rect.left, rect.top, rect.right, rect.bottom
 
-    def start(self, serial, screen, timeout=12, covered=False):
+    def start(self, serial, screen, timeout=12, covered=False, background=None):
         """Open the mirror fullscreen on a monitor. Returns once its window is showing.
-        covered: something in front hides it for now, and should stay there."""
+        covered: something in front hides it for now, and should stay there.
+        background: the colour around the phone's screen, instead of the one in scrcpy_args."""
         args = self.command + [
             f"--serial={serial}",
             f"--window-title={self.title}",
@@ -146,6 +147,8 @@ class Player:
         if not screen.internal:
             args.append("--always-on-top")
         args += self.extra_args
+        if background:
+            args.append(f"--background-color={background}")  # the last one counts
 
         env = os.environ.copy()
         if self.adb_path:

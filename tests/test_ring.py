@@ -433,6 +433,15 @@ class RingFlickCase(ListenerCase):
         self.assertEqual(self.flick(), (200, "stopped", "Closed."))
         self.assertEqual(self.windows.moves, [])  # the Alt+Tab list has no part in this
 
+    def test_the_phone_stands_on_the_colour_of_the_ring(self):
+        for light in (False, True):
+            self.build_ring()
+            self.ring.is_light = lambda: light
+            self.flick()
+            self.flick()
+            self.assertEqual("--background-color=FFF" in json.loads(self.args_file.read_text())["args"], light)
+            self.call("/stop")
+
     def test_choose_a_window(self):
         self.build_ring()
         self.flick("/start")
