@@ -334,7 +334,7 @@ def is_light(look):
         return True
 
 
-def open_window(url, profiles, look=LOOKS[0], where=None, timeout=20):
+def open_window(url, profiles, look=LOOKS[0], where=None, wanted=lambda: True, timeout=20):
     """Returns (Edge, its window). Each look has its own profiles, because the frame's colour is a setting of Edge."""
     size = [round(length * scale()) for length in SIZE]
     area = wintypes.RECT()
@@ -353,7 +353,10 @@ def open_window(url, profiles, look=LOOKS[0], where=None, timeout=20):
              "--disable-features=Translate,msHubApps,msEdgeSidebarV2,msImplicitSignin"],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         page.end_with_us(proc)
-        wait_until(lambda: proc.poll() is not None or find_window(lambda pid: pid == proc.pid), timeout)
+        wait_until(lambda: proc.poll() is not None or find_window(lambda pid: pid == proc.pid) or not wanted(), timeout)
+        if not wanted():
+            proc.kill()
+            raise page.PageError("It was closed meanwhile.")
         window = find_window(lambda pid: pid == proc.pid)
         if window:
             _user32.SetWindowPos(window, None, x, y, *size, SWP_NOZORDER | SWP_NOACTIVATE)
@@ -371,7 +374,7 @@ def change_frame(window, url, profiles, look):
     area = wintypes.RECT()
     _user32.GetWindowRect(wintypes.HWND(window), ctypes.byref(area))
     try:
-        _, new = open_window(url, profiles, look, (area.left, area.top))
+        _, new = open_window(url, profiles, look, (area.left, area.top), lambda: _user32.IsWindow(window))
     except (page.PageError, OSError) as err:
         log.warning("The window keeps its frame: %s", err)
         return None
@@ -380,13 +383,11 @@ def change_frame(window, url, profiles, look):
         if place[2] == SW_SHOWNORMAL and not in_front:
             place[2] = SW_SHOWNOACTIVATE
         _user32.SetWindowPlacement(new, place)
-        dress(new)
-        if in_front:
-            bring_to_front(new)
-        else:  # right behind the old one, because someone works in another window by now
-            _user32.SetWindowPos(new, window, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE)
-    else:  # it was closed meanwhile
-        window = new
+    dress(new)
+    if in_front:
+        bring_to_front(new)
+    else:  # right behind the old one, because someone works in another window by now
+        _user32.SetWindowPos(new, window, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE)
     _user32.PostMessageW(window, WM_CLOSE, 0, 0)
     return new
 
