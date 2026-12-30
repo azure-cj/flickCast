@@ -8,14 +8,16 @@
 
 // Times on the opening's own clock, in ms: the opening screen, then the ring unfolds from UNFOLD to DONE.
 const UNFOLD = 2100, SHORT = UNFOLD - 260, DONE = UNFOLD + 1300;
-const ICE = '#9BE4FF', EMBER = '#FF3A0D', WHITE = '#FFFFFF', PANEL = '#14181A';
+const EMBER = '#FF3A0D';
+// As in ring.css. page: what everything stands on. ink: words, and light at its brightest. panel: a card without a picture.
+const colors = { page: '#000000', ink: '#FFFFFF', panel: '#14181A', phone: EMBER, window: '#9BE4FF', close: '#FFFFFF' };
 // size: of the card in front. full: how wide it is when it fills the screen. reach: how far the ring
 // goes to the sides, because a narrow card in front lets its neighbours come closer.
 // cuts: how much of the edge is cut off [upper left, lower right], in front and aside.
 const KINDS = {
-  phone: { size: [162, 360], full: 324, reach: 500, color: EMBER, cuts: [[22, 22], [26, 26]] },
-  close: { size: [275, 275], full: 275, reach: 530, color: WHITE, cuts: [[42, 42], [42, 42]] },
-  window: { size: [630, 354], full: 1280, reach: 612, color: ICE, cuts: [[7, 34], [16, 58]] }, // its name is up there
+  phone: { size: [162, 360], full: 324, reach: 500, cuts: [[22, 22], [26, 26]] },
+  close: { size: [275, 275], full: 275, reach: 530, cuts: [[42, 42], [42, 42]] },
+  window: { size: [630, 354], full: 1280, reach: 612, cuts: [[7, 34], [16, 58]] }, // its name is up there
 };
 const PLACES = 8; // Cards stand an eighth of a turn apart, however many there are.
 const SLANT = 0.22, LEAN = `skewX(${(-Math.atan(SLANT) * 180 / Math.PI).toFixed(3)}deg)`; // px to the right for every px up
@@ -221,14 +223,14 @@ function draw() {
       put(half.view, { opacity: step(open > 0 ? fade : lit * fade) });
       if (half.cross) put(half.cross, { opacity: open > 0 ? '0' : step(0.9 * mix(1, 0.5, is.back) * fade, 0.04) });
       const shine = Math.max(glare, (facing ? 1 : 0.5) * (1 - is.back * 0.55)) * clamp((1 - open) * 1.6) * (rising ? loose : 1) * fade;
-      put(half.edge, { opacity: step(shine, 0.04), 'background-color': blend(KINDS[c.kind].color, WHITE, Math.round(glare * 12) / 12) });
+      put(half.edge, { opacity: step(shine, 0.04), 'background-color': blend(colors[c.kind], colors.ink, Math.round(glare * 12) / 12) });
     });
     if (chosen) {
       // What the planes have not reached yet is still dark, or still a part of the block.
       const hidden = open > 0 && open < 1;
       veiled = hidden;
       if (hidden) {
-        const look = { opacity: step(veil), background: through && block > 0 ? EMBER : '#000' };
+        const look = { opacity: step(veil), background: through && block > 0 ? EMBER : colors.page };
         // A little larger than the card, or its edges would show.
         const [w, h] = size, over = (from, to) => strip(w / 2 + 1 + from, 0, h + 2, to - from, h / 2 + 1);
         put($('veil'), { transform: is.place, left: `${640 - w / 2 - 1}px`, top: `${MIDDLE - h / 2 - 1}px`, width: `${w + 2}px`, height: `${h + 2}px` });
@@ -247,7 +249,7 @@ function draw() {
   const left = x - sides[0] * opened, right = x + sides[1] * opened, wide = 3 + flash * 3, top = -beyond, bottom = 720 + beyond;
   const whole = Math.max(clamp((v.flash - 0.3) / 0.3), ms < DONE ? 1 - late(620, 950) : 0, clamp(v.zoom * 8));
   const strong = (start > 0 ? 1 : 0) * (v.flash > 0.5 && front === landed ? 1 : clamp(opened * 6)) * clamp((1 - v.zoom) * 6) * (card.kind === 'close' && ms === DONE ? clamp(v.flash * 5) : 1);
-  const glow = { ...seen(strong), background: blend(kind.color, WHITE, Math.round(flash * 12) / 12) };
+  const glow = { ...seen(strong), background: blend(colors[card.kind], colors.ink, Math.round(flash * 12) / 12) };
   put(planes[0], { ...glow, transform: strip(left - wide / 2, mix(middle - tall, top, whole), mix(middle - tall + bites[0] / SLANT, bottom, whole), wide) });
   put(planes[1], { ...glow, transform: strip(right - wide / 2, mix(middle + tall - bites[1] / SLANT, top, whole), mix(middle + tall, bottom, whole), wide) });
   put($('planes'), { 'z-index': v.zoom > 0 ? 70 : 60 }); // under the words while the ring shows
@@ -268,7 +270,7 @@ function draw() {
   for (const place of sweeping ? [low, low + 1] : [Math.round(v.pos), Math.round(v.pos) + 1]) {
     const word = words[((place % 2) + 2) % 2], c = cards[wrap(place)], shows = sweeping || place === Math.round(v.pos), old = place === low, wrong = shows && !sweeping && problem;
     if (!shows && !warming) { put(word.word, seen(0)); continue; }
-    const by = sweeping ? 22 * (old ? -both(between * 1.6) : both((1 - between) * 1.6)) : 0, tone = KINDS[c.kind].color;
+    const by = sweeping ? 22 * (old ? -both(between * 1.6) : both((1 - between) * 1.6)) : 0, tone = colors[c.kind];
     put(word.word, { ...seen(shows ? 1 : FAINT), '@aria-hidden': !shows, 'clip-path': !sweeping ? 'none' : old ? polygon([[-200, 0], [cut[0], 0], [cut[1], 180], [-200, 180]]) : polygon([[cut[0], 0], [1480, 0], [1480, 180], [cut[1], 180]]) });
     put(word.ink, { text: c.name, 'font-size': `${c.wide > 1200 ? Math.max(72, Math.floor((TITLE * 1200) / c.wide)) : TITLE}px`, transform: `translate(${(by * SLANT).toFixed(1)}px,${(-by).toFixed(1)}px)`, color: wrap(place) === front ? glow.background : tone });
     put(word.line, { opacity: sweeping ? nearness.toFixed(3) : 1 });
@@ -285,7 +287,7 @@ function draw() {
   // One thing on its way to the full screen. Two black strips next to the planes cut its corners off.
   // It is there as soon as the card is, or its large picture would make the first moment stutter.
   if (v.zoom > 0) show(card);
-  put($('open'), { background: `rgba(0,0,0,${phone ? 0 : zoom.toFixed(3)})`, ...seen(v.zoom > 0 ? 1 : shown === card && v.speed === 0 ? FAINT : 0) });
+  put($('open'), { background: `rgb(from var(--page) r g b / ${phone ? 0 : zoom.toFixed(3)})`, ...seen(v.zoom > 0 ? 1 : shown === card && v.speed === 0 ? FAINT : 0) });
   if (shown === card) {
     put($('opened'), { left: `${640 - kind.full / 2}px`, width: `${kind.full}px`, transform: `translateY(${mix(MIDDLE - 360, 0, zoom).toFixed(1)}px) scale(${mix(kind.size[0] / kind.full, 1, zoom).toFixed(4)})` });
     const grown = mix(kind.size[0] / kind.full, 1, zoom);
@@ -356,7 +358,7 @@ function paint(now) {
   lines.forEach((line, i) => { if (i) { c.globalAlpha = (i / 6) * on; c.stroke(line); } });
   // A glint runs around it all the time.
   const unit = Math.PI * (3 * (rx + DEEP) - Math.sqrt((3 * rx + DEEP) * (rx + 3 * DEEP))) / 1000;
-  Object.assign(c, { globalAlpha: on * 0.7, strokeStyle: WHITE, lineWidth: 2, lineDashOffset: -(235 + (now / 6) % 1000) * unit });
+  Object.assign(c, { globalAlpha: on * 0.7, strokeStyle: colors.ink, lineWidth: 2, lineDashOffset: -(235 + (now / 6) % 1000) * unit });
   c.setLineDash([30 * unit, 970 * unit]);
   c.beginPath();
   c.ellipse(0, 0, rx, DEEP, 0, 0, 2 * Math.PI);
@@ -382,10 +384,10 @@ const fills = (kind, [w, h]) => (kind === 'phone' ? h > w : w / h > 1.2 && w / h
 /** Draws what is on a card: a picture of the window, or else its icon. */
 function fill(c, card, w, h) {
   const { view, sign, kind } = card;
-  c.fillStyle = kind === 'close' ? WHITE : kind === 'phone' && !view ? EMBER : PANEL;
+  c.fillStyle = kind === 'close' ? colors.close : kind === 'phone' && !view ? EMBER : colors.panel;
   c.fillRect(0, 0, w, h);
   if (kind === 'close') {
-    c.fillStyle = '#000';
+    c.fillStyle = colors.page;
     c.scale(1.25, 1.25);
     c.fill(CROSS);
   } else if (view) {
@@ -401,13 +403,13 @@ function fill(c, card, w, h) {
     SIGN.forEach((line, i) => {
       c.save();
       if (!i) { c.translate(18, 30); c.rotate(-Math.PI / 10); c.translate(-18, -30); }
-      c.strokeStyle = i ? WHITE : '#000';
+      c.strokeStyle = i ? '#FFF' : '#000';
       c.stroke(line);
       c.restore();
     });
   } else {
     if (sign) c.drawImage(sign, w / 2 - 48, h / 2 - 72, 96, 96);
-    Object.assign(c, { font: "400 26px Saira, 'Segoe UI', sans-serif", fillStyle: WHITE, textAlign: 'center', textBaseline: 'middle' });
+    Object.assign(c, { font: "400 26px Saira, 'Segoe UI', sans-serif", fillStyle: colors.ink, textAlign: 'center', textBaseline: 'middle' });
     const text = [...(card.app || card.name)], cut = () => text.slice(0, end).join('') + (end < text.length ? '\u2026' : '');
     let end = text.length;
     while (end && c.measureText(cut()).width > w * 0.86) end--;
@@ -425,7 +427,7 @@ function trim(c, shape) {
 /** Draws the halves of a card. From then on they are only moved, and made brighter or darker, until the
  * card comes to the front or leaves it: its cuts are others there. */
 function dress(card) {
-  const { size: [w, h], cuts, color } = KINDS[card.kind], dots = Math.min(2, sharp);
+  const { size: [w, h], cuts } = KINDS[card.kind], dots = Math.min(2, sharp);
   halves(w, h, cuts[card.aside ? 1 : 0]).forEach((points, i) => {
     const half = card.halves[i], xs = points.map(([x]) => x), x1 = Math.floor((Math.min(...xs) - 2) * dots), x2 = Math.ceil((Math.max(...xs) + 2) * dots), y1 = Math.floor(-2 * dots), y2 = Math.ceil((h + 2) * dots);
     const shape = new Path2D(path(points)), shadow = new Path2D(path(points.map(([x, y], n) => [i && (n === 0 || n === 4) ? x + 1.5 : x, y]))), on = (element, work) => {
@@ -436,15 +438,15 @@ function dress(card) {
       c.setTransform(dots, 0, 0, dots, -x1, -y1);
       work(c);
     };
-    on(half.back, (c) => c.fill(shadow)); // black that shines through the closed cut would show as a line
+    on(half.back, (c) => { c.fillStyle = colors.page; c.fill(shadow); }); // the page's colour that shines through the closed cut would show as a line
     on(half.view, (c) => {
       c.save();
       fill(c, card, w, h);
       c.restore();
       trim(c, shape);
-      if (card.aside) { Object.assign(c, { strokeStyle: color, lineWidth: 1.6, globalAlpha: Math.min(1, 0.8 / card.loud) }); c.stroke(shape); }
+      if (card.aside) { Object.assign(c, { strokeStyle: colors[card.kind], lineWidth: 1.6, globalAlpha: Math.min(1, 0.8 / card.loud) }); c.stroke(shape); }
     });
-    if (half.cross) on(half.cross, (c) => { c.save(); c.fillStyle = WHITE; c.scale(1.25, 1.25); c.fill(CROSS); c.restore(); trim(c, shape); });
+    if (half.cross) on(half.cross, (c) => { c.save(); c.fillStyle = colors.ink; c.scale(1.25, 1.25); c.fill(CROSS); c.restore(); trim(c, shape); });
   });
 }
 
@@ -552,7 +554,7 @@ function write() {
     Object.assign(name, { width: Math.round(1280 * sharp), height: Math.round(340 * sharp) });
     const c = name.getContext('2d');
     c.setTransform(sharp, 0, 0, sharp, 640 * sharp, 314 * sharp);
-    Object.assign(c, { font: '900 ultra-condensed 400px Saira', textAlign: 'center', fillStyle: name.parentElement.id === 'inside' ? '#000' : WHITE });
+    Object.assign(c, { font: '900 ultra-condensed 400px Saira', textAlign: 'center', fillStyle: name.parentElement.id === 'inside' ? colors.page : colors.ink });
     c.scale(888 / c.measureText('flickCast').width, 1);
     c.fillText('flickCast', 0, 0);
   }

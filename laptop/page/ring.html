@@ -5,7 +5,7 @@
 <link rel="stylesheet" href="ring.css">
 <!-- Everything is laid out on a stage of 1280 x 720 that ring.js scales to the screen. -->
 <main id="stage">
-  <!-- The opening screen, twice: white on the black, and black on the block of light. -->
+  <!-- The opening screen, twice: in ink on the page, and in the page's colour on the block of light. -->
   <div class="all" id="outside" aria-hidden="true">
     <canvas class="name"></canvas>
     <div class="hello"></div>
@@ -20,13 +20,13 @@
 
   <div id="sweep"></div>
   <div id="planes"><div class="solid"></div><div class="solid"></div></div>
-  <svg class="all" id="beam"><path fill="#FF3A0D" /><path fill="#FFFFFF" /></svg>
+  <svg class="all" id="beam"><path fill="#FF3A0D" /><path /></svg>
 
   <div class="all" id="inside">
-    <svg id="mark" width="140" height="140" viewBox="0 0 54 54" fill="none" stroke="#000000" stroke-width="3.6" aria-hidden="true">
+    <svg id="mark" width="140" height="140" viewBox="0 0 54 54" fill="none" stroke-width="3.6" aria-hidden="true">
       <path id="markPhone" transform="rotate(-18 18 30)" pathLength="1" d="M13 13h10l4 4v23l-4 4H13l-4-4V17z" />
-      <path id="markNear" stroke="#FFFFFF" d="M30 18.5l5.5 4 1.5 7" />
-      <path id="markFar" stroke="#FFFFFF" d="M33 9.5l9.5 6.5 3 12" />
+      <path id="markNear" d="M30 18.5l5.5 4 1.5 7" />
+      <path id="markFar" d="M33 9.5l9.5 6.5 3 12" />
     </svg>
     <canvas class="name" role="img" aria-label="flickCast"></canvas>
     <div class="hello"></div>
@@ -37,7 +37,7 @@
     <div id="today">
       <div id="date"></div>
       <div id="playing" hidden>
-        <svg width="16" height="18" fill="#9BE4FF" aria-hidden="true"><path d="M0 0h3v18H0z" /><path d="M6 0h3v18H6z" /><path d="M12 0h3v18h-3z" /></svg>
+        <svg width="16" height="18" aria-hidden="true"><path d="M0 0h3v18H0z" /><path d="M6 0h3v18H6z" /><path d="M12 0h3v18h-3z" /></svg>
         <span>Now playing</span><span id="track"></span>
       </div>
     </div>

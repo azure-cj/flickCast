@@ -1,25 +1,29 @@
 /* Black, and one plane of light that cuts everything at the same angle. Ice blue is the laptop,
    orange the phone, white closes everything. */
 @font-face { font-family: Saira; src: url(saira.ttf); font-weight: 100 900; font-stretch: 50% 125%; font-display: block }
-html, body { margin: 0; height: 100%; overflow: hidden; background: #000; cursor: none; user-select: none }
+:root {
+  --page: #000; --ink: #FFF; --soft: #A3AEB3; --hint: #8B979C; --off: #343B3E; --panel: #14181A;
+  --window: #9BE4FF; --phone: #FF3A0D; --wrong: #FF3A0D;
+}
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--page); cursor: none; user-select: none }
 body.mouse { cursor: default }
 /* The animations follow the page's own clock, not the setting in Windows to show fewer of them:
    that one is often off to make a laptop faster, and without movement a ring can't be followed. */
 #stage {
   position: absolute; left: 0; top: 0; width: 1280px; height: 720px; transform-origin: 0 0;
-  font: 400 20px/27px Saira, 'Segoe UI', sans-serif; color: #FFF;
+  font: 400 20px/27px Saira, 'Segoe UI', sans-serif; color: var(--ink);
 }
 .all { position: absolute; left: 0; top: 0; width: 1280px; height: 720px; overflow: visible; pointer-events: none }
 #camera { position: absolute; inset: 0; transform-origin: 640px 299px; will-change: transform }
-/* One plain square of light or black. ring.js stretches and slants it, which costs the browser nothing. */
-.solid { position: absolute; left: 0; top: 0; width: 100px; height: 100px; transform-origin: 0 0; background: #000; pointer-events: none; will-change: transform }
+/* One plain square of light or of the page. ring.js stretches and slants it, which costs the browser nothing. */
+.solid { position: absolute; left: 0; top: 0; width: 100px; height: 100px; transform-origin: 0 0; background: var(--page); pointer-events: none; will-change: transform }
 
 #floor { position: absolute; left: 20px; top: 226px; width: 1240px; height: 268px }
 #block, #moat { z-index: 48 }
 #veil { position: absolute; z-index: 51; overflow: hidden; pointer-events: none; will-change: transform }
-#veil svg { position: absolute; left: 1px; top: 1px; fill: #FFF }
+#veil svg { position: absolute; left: 1px; top: 1px; fill: var(--ink) }
 
-/* A card is two halves, cut along the plane of light. Each half is a finished picture on black. */
+/* A card is two halves, cut along the plane of light. Each half is a finished picture on the page's colour. */
 .card { position: absolute; will-change: transform }
 .half { position: absolute; left: 0; top: 0; will-change: transform }
 .half canvas { position: absolute; left: 0; top: 0; transform-origin: 0 0 }
@@ -28,18 +32,20 @@ body.mouse { cursor: default }
 
 #sweep {
   position: absolute; left: 0; width: 440px; z-index: 60; transform-origin: 0 50%; pointer-events: none; will-change: transform, opacity;
-  background: linear-gradient(90deg, #FFF 3px, rgba(255,255,255,.52) 3px 16px, rgba(255,255,255,.17) 16px 74px, rgba(255,255,255,.05) 74px);
+  background: linear-gradient(90deg, var(--ink) 3px, rgb(from var(--ink) r g b / .52) 3px 16px, rgb(from var(--ink) r g b / .17) 16px 74px, rgb(from var(--ink) r g b / .05) 74px);
 }
 #planes { position: absolute; left: 0; top: 0; z-index: 60; pointer-events: none }
 #planes div { will-change: transform, opacity }
 #planes.burn { animation: burn 1.9s ease-in-out infinite alternate }
 @keyframes burn { to { opacity: .45 } }
 #beam { z-index: 60 }
+#beam path + path { fill: var(--ink) }
 
-#inside { z-index: 62; color: #000 }
+#inside { z-index: 62; color: var(--page) }
 #outside, #inside, #block { will-change: opacity }
 .name { position: absolute; left: 0; top: 210px; width: 1280px; height: 340px }
-#mark { position: absolute; left: 570px; top: 70px }
+#mark { position: absolute; left: 570px; top: 70px; stroke: var(--page) }
+#mark path + path { stroke: var(--ink) }
 .hello { position: absolute; left: 0; right: 0; top: 606px; text-align: center; font-size: 24px; line-height: 32px }
 
 .side { position: absolute; top: 24px; z-index: 71; will-change: transform, opacity }
@@ -49,19 +55,20 @@ body.mouse { cursor: default }
 #today { white-space: nowrap }
 #playing { display: flex; align-items: center; gap: 10px }
 #playing[hidden] { display: none }
-#playing span { color: #A3AEB3 }
+#playing svg { fill: var(--window) }
+#playing span { color: var(--soft) }
 #playing path { transform-origin: 0 100%; animation: level .7s steps(6) infinite alternate }
 #playing path + path { animation-duration: .5s }
 #playing path + path + path { animation-duration: .9s }
 #playing.rest path { animation: none }
 @keyframes level { from { transform: scaleY(.25) } }
-#playing #track { unicode-bidi: plaintext; max-width: 340px; color: #FFF; overflow: hidden; text-overflow: ellipsis }
-#power { right: 44px; margin: 0; display: flex; gap: 30px; font-size: 18px; line-height: 22px; color: #A3AEB3 }
+#playing #track { unicode-bidi: plaintext; max-width: 340px; color: var(--ink); overflow: hidden; text-overflow: ellipsis }
+#power { right: 44px; margin: 0; display: flex; gap: 30px; font-size: 18px; line-height: 22px; color: var(--soft) }
 #power div { display: flex; flex-direction: column-reverse }
-#power dd { margin: 0; color: #9BE4FF; font: 900 ultra-condensed 54px/44px Saira, sans-serif }
-#power dd::after { content: ''; display: block; height: 3px; margin: 5px 0 6px; background: linear-gradient(90deg, currentColor var(--level), #343B3E var(--level)) }
-#power .phone { color: #FF3A0D }
-#power .words { max-width: 200px; color: #FFF; font: 600 26px/36px Saira, 'Segoe UI', sans-serif; padding-top: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+#power dd { margin: 0; color: var(--window); font: 900 ultra-condensed 54px/44px Saira, sans-serif }
+#power dd::after { content: ''; display: block; height: 3px; margin: 5px 0 6px; background: linear-gradient(90deg, currentColor var(--level), var(--off) var(--level)) }
+#power .phone { color: var(--phone) }
+#power .words { max-width: 200px; color: var(--ink); font: 600 26px/36px Saira, 'Segoe UI', sans-serif; padding-top: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 #power .words::after { background: none }
 
 #heading { position: absolute; left: 0; right: 0; top: 486px; height: 180px; z-index: 61; text-align: center; pointer-events: none }
@@ -75,21 +82,21 @@ body.mouse { cursor: default }
 .line .about { unicode-bidi: plaintext; max-width: 640px; overflow: hidden; text-overflow: ellipsis }
 .line .about:empty { display: none }
 .act { padding: 4px 24px; color: #000; font-weight: 600; clip-path: polygon(9px 0, 100% 0, calc(100% - 9px) 100%, 0 100%) }
-.problem .about { max-width: 1100px; color: #FF3A0D; font-weight: 600; white-space: normal }
+.problem .about { max-width: 1100px; color: var(--wrong); font-weight: 600; white-space: normal }
 .problem .act { display: none }
-#guide { position: absolute; left: 340px; right: 340px; top: 672px; z-index: 61; display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 18px; line-height: 24px; color: #8B979C }
-#guide path { fill: none; stroke: #FFF; stroke-width: 3 }
+#guide { position: absolute; left: 340px; right: 340px; top: 672px; z-index: 61; display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 18px; line-height: 24px; color: var(--hint) }
+#guide path { fill: none; stroke: var(--ink); stroke-width: 3 }
 #guide span + span { margin-left: 32px }
 
 #open { z-index: 69 } /* under the planes of light, which run along its edges */
-#opened { position: absolute; top: 0; height: 720px; overflow: hidden; background: #000; will-change: transform }
-.face { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 30px; background: #14181A }
-.face.phone { background: #FF3A0D }
-.face.close { background: #FFF }
+#opened { position: absolute; top: 0; height: 720px; overflow: hidden; background: var(--page); will-change: transform }
+.face { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 30px; background: var(--panel) }
+.face.phone { background: var(--phone) }
+.face.close { background: var(--ink); fill: var(--page) }
 .face img.view { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 0 }
 .face img.view.whole { object-fit: contain; object-position: 50% 50% }
 .face img.icon { width: 192px; height: 192px }
 .face p { unicode-bidi: plaintext; margin: 0; max-width: 86%; font-size: 52px; line-height: 64px; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 #wait { position: absolute; left: 880px; top: 346px; z-index: 72; display: flex; align-items: center; gap: 14px; line-height: 28px; transition: opacity .3s }
-#wait i { width: 12px; height: 12px; background: #FF3A0D; transform: skewX(-12.407deg); animation: pulse .8s ease-in-out infinite alternate }
+#wait i { width: 12px; height: 12px; background: var(--phone); transform: skewX(-12.407deg); animation: pulse .8s ease-in-out infinite alternate }
 @keyframes pulse { from { opacity: .2 } }
