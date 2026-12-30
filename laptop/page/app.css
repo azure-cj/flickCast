@@ -1,12 +1,15 @@
 /* The look of the ring: black, and light that is cut at one angle. Ice blue is the laptop and what
-   can be pressed, orange the phone and what goes wrong. */
+   can be pressed, orange the phone and what goes wrong. In the light look the page is white, the ink
+   black, and what is read is darker, because ice blue and orange are too pale for letters there. */
 @font-face { font-family: Saira; src: url(saira.ttf); font-weight: 100 900; font-stretch: 50% 125%; font-display: block }
 :root {
-  color-scheme: dark;
-  --page: #000; --ink: #FFF; --soft: #A3AEB3; --raised: #1D2224; --off: #343B3E;
-  --knob: #5E676B; --knob-near: #A3AEB3; /* near: the mouse is over it */
-  --ice: #9BE4FF; --ice-near: #C3EFFF; --press: #9BE4FF; --screen: #9BE4FF;
-  --ember: #FF3A0D; --wrong: #FF3A0D;
+  color-scheme: light dark; /* as set in Windows */
+  --page: light-dark(#FFF, #000); --ink: light-dark(#000, #FFF); --soft: light-dark(#566166, #A3AEB3);
+  --raised: light-dark(#E1E8EB, #1D2224); --off: light-dark(#C3CCD0, #343B3E);
+  --knob: light-dark(#75818A, #5E676B); --knob-near: light-dark(#566166, #A3AEB3); /* near: the mouse is over it */
+  --ice: light-dark(#5CD0FA, #9BE4FF); --ice-near: light-dark(#8ADFFD, #C3EFFF);
+  --press: light-dark(#00638F, #9BE4FF); --screen: light-dark(#0A9FD4, #9BE4FF);
+  --ember: #FF3A0D; --wrong: light-dark(#C42600, #FF3A0D);
 }
 * { box-sizing: border-box; margin: 0 }
 html { background: var(--page) }
