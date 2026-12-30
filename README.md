@@ -76,7 +76,7 @@ Open **flickCast** on the laptop's desktop. The large switch turns flickCast on 
 
 Below the switch are the phone with its battery, other phones and tablets that adb sees, and the screens, with the one that flickCast uses. **Check** tries everything that a flick needs without showing anything, and says what is wrong.
 
-At the bottom you choose the look of this window: the same as Windows, light or dark. The ring stays black.
+At the bottom you choose the look of this window and of the ring: the same as Windows, light or dark. A look that you choose while the ring is open shows the next time you flick back to it.
 
 If flickCast was installed before it had this window, `install.ps1 -Shortcuts` adds it to the desktop and the Start menu and changes nothing else.
 
