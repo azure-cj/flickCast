@@ -165,6 +165,18 @@ class RingCase(unittest.TestCase):
         json.dumps(cards)
         self.assertEqual(self.page.did(), ["open", "start", "(appear)"])
 
+    def test_is_as_light_as_the_app_says(self):
+        self.ring.open(SCREEN)
+        self.assertIs(self.page.last("open")["light"], False)
+        self.ring.is_light = lambda: True  # chosen while the ring is open
+        self.ring.turn(1)
+        self.ring.show_window()
+        self.ring.come_back()
+        self.assertIs(self.page.last("prepare")["light"], True)
+        self.ring.close()
+        self.ring.open(SCREEN)
+        self.assertIs(self.page.last("open")["light"], True)
+
     def test_shows_less_if_the_app_says_so(self):
         self.ring.open(SCREEN, windows=False, facts=False)
         self.assertEqual(self.names(), ["Your phone", "Close"])

@@ -32,6 +32,7 @@ from urllib.parse import parse_qsl
 import displays
 from adb import Adb, AdbError
 from desktop import ListError, WindowList
+from look import is_light, look_file, read_look
 from page import PageError
 from player import Player, PlayerError
 from ring import Around, Ring
@@ -750,7 +751,7 @@ def setup_logging():
     )
 
 
-def make_server(parser, local_test=False):
+def make_server(parser, local_test=False, look=look_file()):
     adb = build_adb(parser)
     laptop = parser["laptop"]
     flick_opens = laptop.get("flick_opens", "").strip().lower() or "ring"
@@ -769,7 +770,7 @@ def make_server(parser, local_test=False):
         cooldown=number(parser, "laptop", "cooldown_seconds", 2),
         start_timeout=number(parser, "laptop", "start_timeout_seconds", 12),
         windows=WindowList(number(parser, "laptop", "pick_after_seconds", 1.5)),
-        ring=Ring(look_around=Around(adb.battery)) if flick_opens == "ring" else None,
+        ring=Ring(look_around=Around(adb.battery), is_light=lambda: is_light(read_look(look))) if flick_opens == "ring" else None,
     )
     host, allowed = ("127.0.0.1", {"127.0.0.1"}) if local_test else ("0.0.0.0", {adb.phone_ip})
     port = int(number(parser, "shared", "port", 8765))
@@ -784,7 +785,7 @@ def cmd_serve(args):
     try:
         parser = load(args.config)
         interval = number(parser, "laptop", "keepalive_seconds", 60)
-        server = make_server(parser, args.local_test)
+        server = make_server(parser, args.local_test, look_file(args.config))
     except (ConfigError, ValueError) as err:
         log.error("%s", err)
         return 1

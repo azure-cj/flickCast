@@ -47,11 +47,13 @@ def shape(picture):
 class Ring:
     """What the ring shows, and which card is in front. The page only draws it."""
 
-    def __init__(self, page=None, desk=windows, look_around=None):
+    def __init__(self, page=None, desk=windows, look_around=None, is_light=lambda: False):
         self.page = page or Page()
         self.page.on_gone = self._window_closed
         self.desk = desk
         self.look_around = look_around or Around()
+        self.is_light = is_light  # asked each time that the cards are drawn
+        self.light = False  # how it looks now
         self.mode = "off"  # or ring: choosing, item: one thing fills the screen
         self.at = 0  # counts on past the last card, so that the page knows which way to turn
         self.cards = []
@@ -101,7 +103,7 @@ class Ring:
                 self.at, self.mode, self.problem = 0, "ring", ""
                 self._visit += 1
                 self._show_around({**self.look_around.last, "playing": None})  # that one is old by now
-                if not self.page.done(self.page.send("open", cards=self._for_page(), at=0), ANSWER_SECONDS):
+                if not self.page.done(self._send_cards("open"), ANSWER_SECONDS):
                     self.page.stop()
                     raise PageError(NO_ANSWER)
                 permit()
@@ -212,7 +214,7 @@ class Ring:
             if self.page.is_showing:
                 self.mode = "ring"
                 self._refresh()
-                self.page.send("prepare", cards=self._for_page(), at=self.at, problem=problem)
+                self._send_cards("prepare", problem=problem)
                 self.page.send("back", problem=problem)
                 return
             self.page.start()
@@ -236,8 +238,7 @@ class Ring:
         """Draw the ring's window as it has to look when it appears again."""
         self.page.cover(self.screen)
         self._show_around(self.look_around.last)
-        number = self.page.send("prepare", cards=self._for_page(), at=self.at, zoomed=True, problem=self.problem)
-        return self.page.done(number, 3)
+        return self.page.done(self._send_cards("prepare", zoomed=True, problem=self.problem), 3)
 
     # --- the cards ---
 
@@ -247,8 +248,9 @@ class Ring:
     def _open_now(self):
         return self.desk.in_order(self._own()) if self._windows else []
 
-    def _for_page(self):
-        return [card.for_page() for card in self.cards]
+    def _send_cards(self, do, **more):
+        self.light = self.is_light()
+        return self.page.send(do, cards=[card.for_page() for card in self.cards], at=self.at, light=self.light, **more)
 
     def _look_at(self, hwnds):
         width, height = self.screen.width, self.screen.height
