@@ -16,7 +16,6 @@ import sys
 import tempfile
 import threading
 import time
-import winreg
 from ctypes import wintypes
 from pathlib import Path
 
@@ -28,6 +27,7 @@ import page
 import taskbar
 from adb import Adb, AdbError
 from desktop import activate, bring_to_front, wait_until
+from look import LOOKS, is_light, look_file, read_look
 from settings import DEFAULT_CONFIG, ConfigError, number, require_token
 from switch import OFF, ON, TAKEN, Switch, SwitchError
 
@@ -45,7 +45,6 @@ FILES = {"": ("app.html", "text/html; charset=utf-8"), "app.css": ("app.css", "t
          "app.js": ("app.js", "text/javascript; charset=utf-8"), "saira.ttf": ("saira.ttf", "font/ttf"),
          "icon.svg": ("icon.svg", "image/svg+xml")}
 ICON = page.FOLDER.parent / "flickCast.ico"
-LOOKS = ("windows", "light", "dark")  # the first one: as light or dark as Windows
 
 NOT_PAIRED = r"No phone is paired yet. Plug it in by USB and run: python laptop\listener.py pair"
 NOT_INSTALLED = r"flickCast isn't set up on this laptop yet. Run: powershell -ExecutionPolicy Bypass -File laptop\install.ps1"
@@ -75,11 +74,10 @@ class App:
     def __init__(self, config=DEFAULT_CONFIG, log_file=listener.LOG_DIR / "listener.log", make_switch=Switch,
                  make_adb=listener.build_adb, find_displays=displays.list_displays):
         self.config, self.log_file = config, log_file
-        # Not in config.ini, which holds the token: with every change there, everything is read again.
-        self.look_file = config.with_name("look.txt")
+        self.look_file = look_file(config)
         self.make_switch, self.make_adb, self.find_displays = make_switch, make_adb, find_displays
         self.shown = {"power": "looking", "line": "", "phones": None, "screens": [], "busy": "", "says": "", "fine": True,
-                      "look": self._saved_look()}
+                      "look": read_look(self.look_file)}
         self.version = 0
         self.asleep = lambda: False  # whether nobody can see the window
         self._news = threading.Condition()
@@ -192,13 +190,6 @@ class App:
             self.show(phones=[device.for_page() for device in found])
 
     # --- light or dark ---
-
-    def _saved_look(self):
-        try:
-            look = self.look_file.read_text("utf-8").strip()
-        except (OSError, UnicodeDecodeError):
-            look = ""
-        return look if look in LOOKS else LOOKS[0]
 
     def choose_look(self, look):
         if look not in LOOKS:
@@ -322,16 +313,6 @@ def find_window(belongs):
 
     _user32.EnumWindows(_visitor(visit), 0)
     return found[0] if found else None
-
-
-def is_light(look):
-    if look != LOOKS[0]:
-        return look == "light"
-    try:
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize") as key:
-            return winreg.QueryValueEx(key, "AppsUseLightTheme")[0] != 0
-    except OSError:
-        return True
 
 
 def open_window(url, profiles, look=LOOKS[0], where=None, wanted=lambda edge: True, timeout=20):

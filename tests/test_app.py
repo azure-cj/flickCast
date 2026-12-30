@@ -16,6 +16,7 @@ from tests.test_laptop import HERE, PY, SCREEN, TOKEN, TV, UP, FakeAdb, Listener
 import app
 import devices
 import listener
+import look
 import page
 import switch
 from switch import OFF, ON, TAKEN, Switch, SwitchError
@@ -347,11 +348,11 @@ class AppCase(MakesApps, unittest.TestCase):
         self.assertEqual(shown.shown["look"], "light")
 
     def test_only_light_and_dark_need_another_frame(self):
-        with mock.patch.object(app.winreg, "QueryValueEx", return_value=(0, 4)):
+        with mock.patch.object(look.winreg, "QueryValueEx", return_value=(0, 4)):
             self.assertEqual([app.is_light(look) for look in app.LOOKS], [False, True, False])
-        with mock.patch.object(app.winreg, "QueryValueEx", return_value=(1, 4)):
+        with mock.patch.object(look.winreg, "QueryValueEx", return_value=(1, 4)):
             self.assertEqual([app.is_light(look) for look in app.LOOKS], [True, True, False])
-        with mock.patch.object(app.winreg, "QueryValueEx", side_effect=FileNotFoundError):
+        with mock.patch.object(look.winreg, "QueryValueEx", side_effect=FileNotFoundError):
             self.assertTrue(app.is_light("windows"))
 
     def test_leaves_no_adb_behind(self):
