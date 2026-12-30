@@ -364,15 +364,16 @@ def open_window(url, profiles, look=LOOKS[0], where=None, timeout=20):
 
 
 def change_frame(window, url, profiles, look):
-    """Edge reads the frame's colour only when it starts, so a new window takes the place of this one."""
+    """Edge reads the frame's colour only when it starts, so a new window takes the place of this one.
+    Returns the new one, or None if it didn't open."""
     place = (wintypes.UINT * 11)(44)  # a WINDOWPLACEMENT, which starts with its size
     area = wintypes.RECT()
     _user32.GetWindowRect(wintypes.HWND(window), ctypes.byref(area))
     try:
         _, new = open_window(url, profiles, look, (area.left, area.top))
     except (page.PageError, OSError) as err:
-        log.warning("The frame keeps its colour until the next time: %s", err)
-        return window
+        log.warning("The window keeps its frame: %s", err)
+        return None
     if _user32.GetWindowPlacement(window, place):
         _user32.SetWindowPlacement(new, place)
         dress(new)
@@ -421,11 +422,17 @@ def main():
         return 1
     dress(window)
     app.asleep = lambda: bool(_user32.IsIconic(window))
+    framed, again = look, 0  # the look that the window was opened for
     while _user32.IsWindow(window):
         time.sleep(0.2)
-        before, look = look, app.shown["look"]
-        if look != before and is_light(look) != is_light(before):
-            window = change_frame(window, server.url, profiles, look)
+        look = app.shown["look"]
+        # Not only after a choice: Windows can change too, and the frame may not follow it.
+        if look != framed and is_light(look) != is_light(framed) and time.monotonic() > again:
+            new = change_frame(window, server.url, profiles, look)
+            if new:
+                window, framed = new, look
+            else:
+                again = time.monotonic() + 60
     _kernel32.CloseHandle(mutex)  # the next one can open while this one tidies up
     app.end()
     return 0
