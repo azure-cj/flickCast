@@ -698,8 +698,6 @@ const orders = {
     if (card) { Object.assign(card, order); look(card); }
   },
   around: tellAround,
-  skip: (order) => hand(order.number, drawSkip, order),
-  hint: (order) => hand(order.number, drawHint, order),
 };
 
 new EventSource('orders').onmessage = (event) => {

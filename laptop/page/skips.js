@@ -1,6 +1,7 @@
 // What a flick to a side shows over a film or a window: a shape of the page's colour with a plane of light
 // for an edge. This page only draws it, also while its own window is hidden. The listener gets it as plain
 // dots, puts it on the screen and moves it (glass.py), because the page's window can't be see-through.
+// It is a module, so that its names stay apart from those in ring.js, some of which it uses.
 
 // Edge puts a page to sleep that has been out of sight for 15 minutes, which is shorter than most films,
 // but not one that holds a lock.
@@ -138,3 +139,8 @@ async function hand(number, draw, order) {
   }
   fetch('drawn', { method: 'POST', body: message }).catch(() => {});
 }
+
+Object.assign(orders, {
+  skip: (order) => hand(order.number, drawSkip, order),
+  hint: (order) => hand(order.number, drawHint, order),
+});
