@@ -7,6 +7,7 @@ import time
 from dataclasses import dataclass, field
 
 import around
+import media
 import windows
 from page import Page, PageError
 
@@ -339,7 +340,7 @@ class Around:
 
     def look(self, slowly):
         """Yields all the facts each time one of them is known, the quick ones first."""
-        asked = [("playing", around.playing)]
+        asked = [("playing", media.playing)]
         if slowly:
             asked = [("laptop", around.battery), ("wifi", around.wifi), *asked, ("phone", self.phone_battery)]
         for name, ask in asked:

@@ -6,8 +6,9 @@ import time
 from ctypes import wintypes
 
 SHIFT, CTRL, ALT, TAB, ENTER = 0x10, 0x11, 0x12, 0x09, 0x0D
+ARROWS = LEFT, RIGHT = 0x25, 0x27
 INPUT_MOUSE, INPUT_KEYBOARD = 0, 1
-KEY_UP = 0x2
+KEY_OF_ITS_OWN, KEY_UP = 0x1, 0x2  # and not the arrow on the number pad
 HWND_TOPMOST, HWND_NOTOPMOST = -1, -2
 SWP_NOSIZE, SWP_NOMOVE, SWP_NOACTIVATE = 0x1, 0x2, 0x10
 DWMWA_CLOAKED = 14
@@ -68,8 +69,13 @@ def _press(*keys):
     events = (INPUT * len(strokes))()
     for event, (key, flags) in zip(events, strokes):
         event.type = INPUT_KEYBOARD
+        flags |= KEY_OF_ITS_OWN if key in ARROWS else 0
         event.u.ki = KEYBDINPUT(key, _user32.MapVirtualKeyW(key, 0), flags, 0, 0)
     return _user32.SendInput(len(events), events, ctypes.sizeof(INPUT)) == len(events)
+
+
+def press_arrow(right):
+    return _press(RIGHT if right else LEFT)
 
 
 def wait_until(condition, seconds):
