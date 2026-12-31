@@ -85,8 +85,8 @@ If flickCast was installed before it had this window, `install.ps1 -Shortcuts` a
 | Flick | In the ring | While something fills the screen |
 | --- | --- | --- |
 | Forward | Opens the card in front | Goes back to the ring |
-| Left | Turns to the next card | |
-| Right | Turns to the previous card | |
+| Left | Turns to the next card | Skips 10 seconds in a film, or goes to the next song |
+| Right | Turns to the previous card | Goes back 10 seconds, or to the start of the song |
 
 The first card is the phone, then come the open windows, the last used one first. **Close** is the last card, one flick to the right of the phone. It ends the ring and leaves your windows as they were.
 
@@ -95,6 +95,17 @@ For a flick to the side, tip the top edge left or right, or turn your forearm so
 On the laptop itself, the arrow keys, Enter and Escape do the same, and so does a click on a card. Next to the cards the ring shows the time, both batteries, the Wi-Fi and what is playing. The long opening plays when the ring hasn't been open for half an hour. A flick skips it.
 
 A browser counts as one window, whatever tabs it has. The ring itself is drawn by Microsoft Edge, which waits out of sight so that the ring opens at once. The page it shows loads nothing from the internet. Its lettering, [Saira](https://github.com/google/fonts/tree/main/ofl/saira), which the app uses too, comes with flickCast under the [SIL Open Font License](laptop/page/OFL.txt).
+
+### Films and songs
+
+While one of the laptop's windows fills the screen, flicks to the side go to whatever Windows says is playing, also if that is music behind the window. A shape slides in and says what happened. The seconds of several flicks add up.
+
+- It is a song if there are others before and after it and it is shorter than 10 minutes. Flick right twice for the song before. Everything else is a film, and so is every video on YouTube, because a list there can hold anything.
+- A paused film skips too, as long as it is in the window on the screen.
+- A live stream or an advert often can't be skipped, and some players don't tell Windows what they play. Then the shape says **Nothing to skip**.
+- Netflix stops with an error if another program skips in it, so there flickCast presses the arrow keys instead.
+
+The first time, a line at the top of the screen says what the flicks do. While the phone's own screen is showing, flicks to the side do nothing. The app on the phone says **Choose on the laptop** as long as a window is open, as it does for the ring.
 
 ### What a flick opens
 
