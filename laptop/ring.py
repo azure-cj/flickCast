@@ -10,6 +10,7 @@ import around
 import media
 import windows
 from page import Page, PageError
+from skips import Skips
 
 log = logging.getLogger("flickcast.ring")
 
@@ -48,11 +49,12 @@ def shape(picture):
 class Ring:
     """What the ring shows, and which card is in front. The page only draws it."""
 
-    def __init__(self, page=None, desk=windows, look_around=None, is_light=lambda: False):
+    def __init__(self, page=None, desk=windows, look_around=None, is_light=lambda: False, skips=None):
         self.page = page or Page()
         self.page.on_gone = self._window_closed
         self.desk = desk
         self.look_around = look_around or Around()
+        self.skips = skips or Skips(desk)
         self.is_light = is_light  # asked each time that the cards are drawn
         self.light = False  # how it looks now
         self.mode = "off"  # or ring: choosing, item: one thing fills the screen
@@ -162,6 +164,11 @@ class Ring:
         if large:
             large.put_back()
 
+    @property
+    def shows_a_window(self):
+        """Whether one of the laptop's windows fills the screen. Then flicks to a side skip in what plays."""
+        return self.mode == "item" and self.front.kind == "window"
+
     # --- choosing ---
 
     def turn(self, by):
@@ -170,6 +177,13 @@ class Ring:
             self.problem = ""
             self.page.send("turn", at=self.at)
             return self.front
+
+    def skip(self, way):
+        """A flick to a side while a window fills the screen. Raises LookupError if nothing can skip."""
+        with self._lock:
+            if not self.shows_a_window:
+                raise LookupError("The ring is back already.")
+            return self.skips.skip(way)
 
     def hurry(self):
         """Skip the rest of the opening screen."""

@@ -359,6 +359,11 @@ def in_front():
     return _GetForegroundWindow()
 
 
+def title_and_program(hwnd):
+    """The whole title of a window, and the name of its program's file, such as "msedge"."""
+    return _text(_GetWindowText, hwnd, 512), os.path.splitext(os.path.basename(_program(hwnd)))[0]
+
+
 def _placement(hwnd):
     place = WINDOWPLACEMENT(ctypes.sizeof(WINDOWPLACEMENT))
     return place if _GetWindowPlacement(hwnd, ctypes.byref(place)) else None

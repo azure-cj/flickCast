@@ -21,6 +21,8 @@ import ring
 import settings
 import windows
 from displays import Display
+from media import Now
+from skips import Skips
 
 FACTS = {"laptop": 84, "phone": 61, "wifi": "Home", "playing": "The Long Sail"}
 
@@ -124,8 +126,32 @@ class FakeDesk:
     def in_front(self):
         return self.front
 
+    def title_and_program(self, hwnd):
+        return self.open.get(hwnd, ""), "program"
+
     def activate(self, hwnd):
         self.front = hwnd
+
+
+class FakePlayer:
+    """What plays on the laptop. now: what the next flicks find, or None for silence."""
+
+    def __init__(self, now=None):
+        self.now, self.asked, self.names = now, [], [("", "")]
+
+    def skip(self, way, title="", program=""):
+        self.asked.append((way, title, program))
+        if self.now and self.now.kind == "film":
+            goal = max(0, min(self.now.length, self.now.at + 10 * way))
+            self.now = dataclasses.replace(self.now, moved=round(goal - self.now.at), at=goal)
+        return self.now
+
+    def look(self, title="", program=""):
+        return self.now
+
+    def name(self):
+        """The first of the names, until only one is left."""
+        return self.names.pop(0) if len(self.names) > 1 else self.names[0]
 
 
 class FakeAround:
@@ -137,7 +163,8 @@ class FakeAround:
 
 
 def make_ring(*names):
-    return ring.Ring(FakePage(), FakeDesk(*names), FakeAround())
+    desk = FakeDesk(*names)
+    return ring.Ring(FakePage(), desk, FakeAround(), skips=Skips(desk, FakePlayer()))
 
 
 class RingCase(unittest.TestCase):
@@ -449,10 +476,30 @@ class RingFlickCase(ListenerCase):
         self.assertEqual([self.flick("/next")[2] for _ in range(2)], ["Next card."] * 2)
         self.assertEqual(self.flick(), (200, "playing", "Opened Program."))
         self.assertEqual((self.ring.desk.large, self.call("/status", "GET")[1]["state"]), ([2], "playing"))
-        self.assertEqual(self.call("/status", "GET")[1]["ring"], "chosen")
+        self.assertEqual(self.call("/status", "GET")[1]["ring"], "open")  # or the app would send no flicks to a side
         self.assertEqual(self.flick("/stop"), (200, "stopped", "Stopped."))
         self.assertEqual((self.ring.desk.large, self.ring.mode), ([2, "back"], "off"))
         self.assertEqual(self.flick("/stop")[2], "Already stopped.")
+
+    def test_skip_in_what_plays_while_a_window_is_open(self):
+        self.build_ring()
+        player = self.ring.skips.player
+        self.flick()
+        self.flick("/next")
+        self.assertEqual(self.flick(), (200, "playing", "Opened Program."))
+        self.assertEqual(self.flick("/next"), (409, "playing", "Nothing to skip here."))
+        player.now = Now(600, 575, seek=True)
+        self.assertEqual([self.flick(path)[2] for path in ("/next", "/next", "/next", "/previous")],
+                         ["10 s on.", "10 s on.", "5 s on.", "10 s back."])
+        player.now = Now(600, 0, seek=True)
+        self.assertEqual(self.flick("/previous"), (200, "playing", "Already at the start."))
+        player.now = Now(200, 50, seek=True, next=True, previous=True)
+        self.assertEqual([self.flick(path)[2] for path in ("/next", "/previous")], ["Next song.", "Previous song."])
+        self.assertEqual(player.asked[0], (1, "Mail", "program"))
+        asked = len(player.asked)
+        self.assertEqual(self.flick()[2], "Back to the ring.")
+        self.assertEqual(self.flick("/next")[2], "Next card.")
+        self.assertEqual(len(player.asked), asked)
 
     def test_a_window_that_is_gone(self):
         self.build_ring()

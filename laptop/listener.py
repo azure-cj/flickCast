@@ -171,10 +171,16 @@ class Caster:
             self._lock.release()
 
     def move(self, forward):
-        """Turn the ring, or go through the laptop's windows while only the phone is showing."""
+        """Turn the ring, skip in what plays while a window fills the screen, or go through the
+        laptop's windows while only the phone is showing."""
         if self._lock.locked():
             raise ToggleError(409, "Still working on the last flick.")
         if self.choosing:
+            if self.ring.shows_a_window:
+                try:
+                    return self.ring.skip(1 if forward else -1)
+                except LookupError as err:
+                    raise ToggleError(409, str(err)) from err
             if self.ring.mode != "ring":
                 raise ToggleError(409, "Flick forward first, to go back to the ring.")
             self.ring.turn(1 if forward else -1)
@@ -555,7 +561,8 @@ class Handler(BaseHTTPRequestHandler):
             body["state"] = self.server.caster.state
             if self.server.caster.choosing:
                 ring = self.server.caster.ring
-                body["ring"] = "open" if ring.mode == "ring" else "chosen"
+                # The app sends flicks to a side only while the ring is open.
+                body["ring"] = "open" if ring.mode == "ring" or ring.shows_a_window else "chosen"
                 # For the app's connection page: whether the phone could be shown, if this was about that.
                 if status == 502 or ok and ring.mode == "item" and ring.front.kind == "phone":
                     body["phone"] = ok
