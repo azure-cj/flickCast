@@ -8,11 +8,12 @@ navigator.locks.request('awake', () => new Promise(() => {}));
 
 // In px on a stage of 1280 x 720. TALL: how high the shape is. LEANS: how far its edges lean to a side.
 const TALL = 168, LEANS = Math.round(TALL * SLANT), WIDEST = 940, BACKING = 1;
+const ROOF = 60; // from the middle of the large words to the upper edge, with a little air
 
 /** Something to draw on that has as many dots as the screen, for a drawing in px of the stage. */
 function sheet(width, height, scale) {
   const paper = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
-  Object.assign(paper.canvas, { width: Math.ceil(width * scale), height: Math.ceil(height * scale) });
+  Object.assign(paper.canvas, { width: Math.ceil(width * scale - 1e-6), height: Math.ceil(height * scale - 1e-6) });
   paper.scale(scale, scale);
   return paper;
 }
@@ -35,8 +36,9 @@ function line(paper, text, x, top, height) {
 
 function shorten(paper, text, room) {
   if (paper.measureText(text).width <= room) return text;
-  while (text && paper.measureText(`${text}…`).width > room) text = text.slice(0, -1);
-  return `${text.trimEnd()}…`;
+  const signs = [...text].slice(0, 200); // whole ones: an emoji is two characters
+  while (signs.length && paper.measureText(`${signs.join('')}…`).width > room) signs.pop();
+  return `${signs.join('').trimEnd()}…`;
 }
 
 const SMALL = "24px Saira, 'Segoe UI', sans-serif", bold = `600 ${SMALL}`, plain = `400 ${SMALL}`;
@@ -48,10 +50,16 @@ const SMALL = "24px Saira, 'Segoe UI', sans-serif", bold = `600 ${SMALL}`, plain
  */
 function drawSkip({ way, words, first, second, part, quiet, light, scale }) {
   const look = light ? LIGHT : DARK, right = way > 0, film = part !== null, under = first || second;
-  const size = quiet ? 64 : film ? 112 : Math.max(64, Math.min(112, Math.round(2900 / words.length))), tall = Math.round(size * 1.02);
-  const large = `900 ultra-condensed ${size}px Saira, 'Arial Narrow', sans-serif`, before = right ? 88 : 56, after = right ? 56 : 96;
+  const before = right ? 88 : 56, after = right ? 56 : 96, room = WIDEST - before - after, probe = sheet(1, 1, 1);
+  const black = (size) => `900 ultra-condensed ${size}px Saira, 'Arial Narrow', sans-serif`;
+  let size = quiet ? 64 : 112;
+  if (!quiet && !film) { // the name of a song: as large as it fits, also with marks above its letters
+    const { width, actualBoundingBoxAscent: high, fontBoundingBoxAscent: up, fontBoundingBoxDescent: down } = Object.assign(probe, { font: black(size) }).measureText(words);
+    size = Math.max(64, Math.floor(size * Math.min(1, room / width, ROOF / (high - (up - down) / 2))));
+  }
+  const tall = Math.round(size * 1.02), large = black(size);
   const type = (paper, font) => Object.assign(paper, { font, letterSpacing: film && font === large ? '2px' : '0px' });
-  const probe = type(sheet(1, 1, 1), large), room = WIDEST - before - after;
+  type(probe, large);
   words = shorten(probe, words, room);
   let wide = probe.measureText(words).width;
   const gap = first && second ? 10 : 0, firstWide = type(probe, bold).measureText(first).width;
