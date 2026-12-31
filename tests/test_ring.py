@@ -164,6 +164,7 @@ class FakeGlass:
 
     def skip(self, screen, scale, picture, stays, way):
         self.shown.append(way)
+        self.screen = screen
 
     def hint(self, screen, scale, picture, stays):
         self.shown.append("hint")
@@ -618,6 +619,8 @@ class RingFlickCase(ListenerCase):
         self.flick()
         self.assertEqual(self.ring.desk.screen.x, TV.x)
         self.monitors = [dataclasses.replace(TV, x=0, y=0)]
+        self.flick("/next")  # also with what this one shows over the window
+        self.assertEqual(self.ring.skips.glass.screen.x, 0)
         self.flick()
         self.assertEqual((self.ring.mode, self.ring.page.screen.x), ("ring", 0))
 

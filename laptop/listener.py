@@ -178,6 +178,7 @@ class Caster:
             raise ToggleError(409, "Still working on the last flick.")
         if self.choosing:
             if self.ring.shows_a_window:
+                self._follow_the_screen()
                 try:
                     return self.ring.skip(1 if forward else -1)
                 except LookupError as err:
@@ -249,10 +250,7 @@ class Caster:
     def _choose(self, from_phone):
         """A flick forward while the ring is open: open what is in front, or come back from it."""
         ring = self.ring
-        try:  # closing the lid can have moved it
-            ring.screen = displays.pick_screen(self.find_displays(), self.screen)
-        except displays.DisplayError:
-            pass  # a locked laptop says the same as a missing TV, which watch_screen looks after
+        self._follow_the_screen()
         if ring.mode == "item":
             try:
                 ring.come_back()
@@ -284,6 +282,12 @@ class Caster:
         if ring.screen.internal:  # on a TV the mirror is always on top
             self.player.focus()
         return message
+
+    def _follow_the_screen(self):
+        try:  # closing the lid can have moved it
+            self.ring.screen = displays.pick_screen(self.find_displays(), self.screen)
+        except displays.DisplayError:
+            pass  # a locked laptop says the same as a missing TV, which watch_screen looks after
 
     def on_key(self, order):
         """What someone does on the laptop itself while the ring is in front."""
