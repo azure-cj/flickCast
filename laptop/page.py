@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import queue
+import struct
 import subprocess
 import tempfile
 import threading
@@ -27,7 +28,8 @@ log = logging.getLogger("flickcast.page")
 
 FOLDER = Path(__file__).resolve().parent / "page"
 FILES = {"": ("ring.html", "text/html; charset=utf-8"), "ring.css": ("ring.css", "text/css; charset=utf-8"),
-         "ring.js": ("ring.js", "text/javascript; charset=utf-8"), "saira.ttf": ("saira.ttf", "font/ttf")}
+         "ring.js": ("ring.js", "text/javascript; charset=utf-8"),
+         "skips.js": ("skips.js", "text/javascript; charset=utf-8"), "saira.ttf": ("saira.ttf", "font/ttf")}
 WINDOW_CLASS = "Chrome_WidgetWin_1"
 EDGE_KEY = r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe"
 # Edge shows one page of our own, so it can do without everything else.
@@ -40,6 +42,7 @@ GWL_EXSTYLE, WS_EX_TOOLWINDOW, WS_EX_LAYERED, LWA_ALPHA = -20, 0x80, 0x80000, 2
 HWND_TOPMOST = -1
 SW_HIDE, SW_SHOWNOACTIVATE, SW_SHOWMINNOACTIVE = 0, 4, 7
 SWP_NOACTIVATE, SWP_SHOWWINDOW = 0x10, 0x40
+DRAWING = 64 << 20  # bytes, enough for two of the widest shapes in skips.js on a screen of 8K
 WM_NULL, SMTO_ABORTIFHUNG = 0, 2
 JOB_LIMITS, KILL_ON_CLOSE = 9, 0x2000
 
@@ -148,6 +151,7 @@ class Page:
         self._orders = None  # a queue, while the page is connected
         self._number = 0
         self._done = set()
+        self._drawn = {}
         self._news = threading.Condition()
         self._starting = threading.Lock()
         self._proc = self._window = self._server = None
@@ -338,6 +342,14 @@ class Page:
             self._done.discard(number)
             return done and self._orders is not None
 
+    def draw(self, do, timeout=1.0, **more):
+        """Let the page draw something for glass.py, which works out of sight too. Returns its width, its
+        height and its dots, or None if the page takes too long."""
+        number = self.send(do, **more)
+        with self._news:
+            self._news.wait_for(lambda: number in self._drawn or self._orders is None, timeout)
+            return self._drawn.pop(number, None)
+
     def keep(self, name, data):
         """Hold a picture for the page to fetch. Returns its address."""
         self._files[name] = data
@@ -346,6 +358,7 @@ class Page:
     def forget(self, but=()):
         for name in set(self._files) - set(but):
             self._files.pop(name, None)
+        self._drawn.clear()  # drawings that came too late
 
 
 class _Handler(local.Handler):
@@ -367,11 +380,19 @@ class _Handler(local.Handler):
 
     def do_POST(self):
         name = self.name()
+        page = self.server.page
+        if name == "drawn":
+            data = self.body(DRAWING)
+            self.done()
+            number, width, height = struct.unpack_from("<III", data)
+            with page._news:
+                page._drawn[number] = width, height, data[12:]
+                page._news.notify_all()
+            return
         if name not in ("did", "key"):
             return
         about = json.loads(self.body())
         self.done()
-        page = self.server.page
         if name == "key":
             page.on_key(about)
             return

@@ -10,8 +10,8 @@
 const UNFOLD = 2100, SHORT = UNFOLD - 260, DONE = UNFOLD + 1300;
 // As in ring.css. page: what everything stands on. ink: words, and light at its brightest. panel: a card without
 // a picture. back: what a picture fades to when it stands aside. rim: the edge of the card in front.
-const DARK = { page: '#000000', ink: '#FFFFFF', panel: '#14181A', back: '#000000', rim: null, phone: '#FF3A0D', window: '#9BE4FF', close: '#FFFFFF' };
-const LIGHT = { page: '#FFFFFF', ink: '#000000', panel: '#E1E8EB', back: '#D9E1E5', rim: '#C3CCD0', phone: '#EB2E00', window: '#007AAB', close: '#000000' };
+const DARK = { page: '#000000', ink: '#FFFFFF', panel: '#14181A', back: '#000000', soft: '#A3AEB3', off: '#343B3E', rim: null, phone: '#FF3A0D', window: '#9BE4FF', close: '#FFFFFF' };
+const LIGHT = { page: '#FFFFFF', ink: '#000000', panel: '#E1E8EB', back: '#D9E1E5', soft: '#566166', off: '#C3CCD0', rim: '#C3CCD0', phone: '#EB2E00', window: '#007AAB', close: '#000000' };
 let colors = DARK;
 // size: of the card in front. full: how wide it is when it fills the screen. reach: how far the ring
 // goes to the sides, because a narrow card in front lets its neighbours come closer.
@@ -698,6 +698,8 @@ const orders = {
     if (card) { Object.assign(card, order); look(card); }
   },
   around: tellAround,
+  skip: (order) => hand(order.number, drawSkip, order),
+  hint: (order) => hand(order.number, drawHint, order),
 };
 
 new EventSource('orders').onmessage = (event) => {

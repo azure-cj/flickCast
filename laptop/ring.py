@@ -54,7 +54,7 @@ class Ring:
         self.page.on_gone = self._window_closed
         self.desk = desk
         self.look_around = look_around or Around()
-        self.skips = skips or Skips(desk)
+        self.skips = skips or Skips(self.page, desk)
         self.is_light = is_light  # asked each time that the cards are drawn
         self.light = False  # how it looks now
         self.mode = "off"  # or ring: choosing, item: one thing fills the screen
@@ -128,6 +128,7 @@ class Ring:
             if not self.is_open:
                 return
             self.mode = "off"
+            self.skips.clear()
             self._closed_at = time.monotonic()
             if self.page.is_showing:
                 self.page.done(self.page.send("close"), 1)
@@ -183,7 +184,7 @@ class Ring:
         with self._lock:
             if not self.shows_a_window:
                 raise LookupError("The ring is back already.")
-            return self.skips.skip(way)
+            return self.skips.skip(way, self.screen, self.light)
 
     def hurry(self):
         """Skip the rest of the opening screen."""
@@ -214,6 +215,7 @@ class Ring:
             self.step_aside()
             if self.desk.in_front() != hwnd:
                 self.desk.activate(hwnd)
+            self.skips.explain(self.screen, self.light)
 
     def step_aside(self):
         """Uncover what is behind the ring now."""
@@ -225,6 +227,7 @@ class Ring:
         with self._lock:
             if not self.is_open:
                 return  # someone closed it in the meantime
+            self.skips.clear()
             self.problem = problem
             if self.page.is_showing:
                 self.mode = "ring"

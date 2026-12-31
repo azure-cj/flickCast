@@ -21,8 +21,8 @@ class Handler(BaseHTTPRequestHandler):
             return None
         return self.path[len(start):]
 
-    def body(self):
-        return self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 1000))
+    def body(self, most=1000):
+        return self.rfile.read(min(int(self.headers.get("Content-Length", 0)), most))
 
     def answer(self, data, kind):
         self.send_response(200)

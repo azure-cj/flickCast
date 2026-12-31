@@ -33,13 +33,14 @@ import displays
 from adb import Adb, AdbError
 from desktop import ListError, WindowList
 from look import is_light, look_file, read_look
-from page import PageError
+from page import Page, PageError
 from player import Player, PlayerError
 from ring import Around, Ring
 from settings import (
     DEFAULT_CONFIG, EXAMPLE_CONFIG, ROOT, ConfigError,
     number, read_config, require_ip, require_token, set_config_value,
 )
+from skips import Skips
 
 LOG_DIR = ROOT / "logs"
 APP = "io.github.azurecj.flickcast"
@@ -772,6 +773,11 @@ def make_server(parser, local_test=False, look=look_file()):
         adb_path=adb.command[0],
         log_path=LOG_DIR / "scrcpy.log",
     )
+    ring = None
+    if flick_opens == "ring":
+        page = Page()
+        ring = Ring(page, look_around=Around(adb.battery), is_light=lambda: is_light(read_look(look)),
+                    skips=Skips(page, known=look.with_name("skipped.txt")))
     caster = Caster(
         adb, player,
         screen=laptop.get("screen", "laptop"),
@@ -779,7 +785,7 @@ def make_server(parser, local_test=False, look=look_file()):
         cooldown=number(parser, "laptop", "cooldown_seconds", 2),
         start_timeout=number(parser, "laptop", "start_timeout_seconds", 12),
         windows=WindowList(number(parser, "laptop", "pick_after_seconds", 1.5)),
-        ring=Ring(look_around=Around(adb.battery), is_light=lambda: is_light(read_look(look))) if flick_opens == "ring" else None,
+        ring=ring,
     )
     host, allowed = ("127.0.0.1", {"127.0.0.1"}) if local_test else ("0.0.0.0", {adb.phone_ip})
     port = int(number(parser, "shared", "port", 8765))

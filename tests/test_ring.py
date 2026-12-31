@@ -56,6 +56,10 @@ class FakePage:
         """answers: whether it does, or one of these for each time that it is asked."""
         return self.answers.pop(0) if isinstance(self.answers, list) else self.answers
 
+    def draw(self, do, timeout=1.0, **more):
+        self.orders.append((do, more))
+        return 4, 2, bytes(32)
+
     def cover(self, screen):
         self.is_showing, self.screen = True, screen
 
@@ -154,6 +158,20 @@ class FakePlayer:
         return self.names.pop(0) if len(self.names) > 1 else self.names[0]
 
 
+class FakeGlass:
+    def __init__(self):
+        self.shown = []
+
+    def skip(self, screen, scale, picture, stays, way):
+        self.shown.append(way)
+
+    def hint(self, screen, scale, picture, stays):
+        self.shown.append("hint")
+
+    def clear(self):
+        self.shown = []
+
+
 class FakeAround:
     last = {name: None for name in FACTS}
 
@@ -163,8 +181,8 @@ class FakeAround:
 
 
 def make_ring(*names):
-    desk = FakeDesk(*names)
-    return ring.Ring(FakePage(), desk, FakeAround(), skips=Skips(desk, FakePlayer()))
+    page, desk = FakePage(), FakeDesk(*names)
+    return ring.Ring(page, desk, FakeAround(), skips=Skips(page, desk, FakePlayer(), FakeGlass()))
 
 
 class RingCase(unittest.TestCase):
@@ -494,7 +512,8 @@ class RingFlickCase(ListenerCase):
         player.now = Now(600, 0, seek=True)
         self.assertEqual(self.flick("/previous"), (200, "playing", "Already at the start."))
         player.now = Now(200, 50, seek=True, next=True, previous=True)
-        self.assertEqual([self.flick(path)[2] for path in ("/next", "/previous")], ["Next song.", "Previous song."])
+        self.assertEqual([self.flick(path)[2] for path in ("/next", "/previous", "/previous")],
+                         ["Next song.", "From the start.", "Previous song."])
         self.assertEqual(player.asked[0], (1, "Mail", "program"))
         asked = len(player.asked)
         self.assertEqual(self.flick()[2], "Back to the ring.")
@@ -769,6 +788,21 @@ class PageCase(unittest.TestCase):
         self.page._proc.kill()
         self.assertTrue(gone.wait(5))
         self.assertFalse(self.page.ready)
+
+    def test_draws_what_a_flick_to_a_side_shows(self):
+        self.page.start()
+        about = {"way": 1, "first": "1:12:50", "second": "of 2:03:00", "part": 0.5, "quiet": False, "light": False, "scale": 1}
+        width, height, dots = self.page.draw("skip", 10, words="+10 s", **about)  # its window is out of sight
+        self.assertEqual((width, height, len(dots)), (440, 336, 440 * 336 * 4))
+        dot = lambda x, y: dots[4 * (y * width + x):4 * (y * width + x) + 4]
+        self.assertEqual((dot(0, 0), dot(200, 10), dot(439, 10)), (bytes(4), b"\0\0\0\xff", bytes(4)))  # the left half
+        self.assertEqual((dot(200, 178), dot(439, 178)), (bytes(4), b"\0\0\0\xff"))  # the right half, below it
+        self.assertEqual(dot(100, 165), b"\xff\xe4\x9b\xff")  # how far the film has come, in the laptop's blue
+        long, _, _ = self.page.draw("skip", 10, **{**about, "words": "A name that is much too long " * 5, "part": None})
+        self.assertLessEqual(long, 940)
+        self.assertEqual(self.page.draw("hint", 10, left="Left", right="Right", light=True, scale=2)[1], 104)
+        self.page.stop()
+        self.assertIsNone(self.page.draw("hint", 10, left="", right="", light=True, scale=1))
 
     def test_a_window_that_someone_minimises_or_closes(self):
         with mock.patch.object(ring, "SETTLE_SECONDS", 0):

@@ -245,7 +245,7 @@ def look_at(hwnds, largest, card, patience=0.9):
     return found
 
 
-class _Canvas:
+class Canvas:
     """A bitmap in memory that Windows can draw on."""
 
     def __init__(self, width, height, bits):
@@ -302,14 +302,14 @@ def pictures(hwnd, largest, card):
         return None, None
 
     def copy(scale):
-        with _Canvas(max(1, round(width * scale)), max(1, round(height * scale)), 24) as kept:
+        with Canvas(max(1, round(width * scale)), max(1, round(height * scale)), 24) as kept:
             _SetStretchBltMode(kept.dc, HALFTONE)
             _StretchBlt(kept.dc, 0, 0, kept.width, kept.height, drawn.dc,
                         seen.left - whole.left, seen.top - whole.top, width, height, SRCCOPY)
             pixels = kept.read()
             return struct.pack("<2sIII", b"BM", 54 + len(pixels), 0, 54) + bytes(kept.header) + pixels
 
-    with _Canvas(whole.right - whole.left, whole.bottom - whole.top, 32) as drawn:
+    with Canvas(whole.right - whole.left, whole.bottom - whole.top, 32) as drawn:
         if not _PrintWindow(hwnd, drawn.dc, PW_RENDERFULLCONTENT):
             return None, None
         return (copy(min(1, largest[0] / width, largest[1] / height)),
@@ -335,7 +335,7 @@ def icon(hwnd):
     handle = handle or _GetClassLongPtr(hwnd, GCLP_HICON) or _GetClassLongPtr(hwnd, GCLP_HICONSM)
     if not handle:
         return None
-    with _Canvas(ICON_SIZE, ICON_SIZE, 32) as drawn:
+    with Canvas(ICON_SIZE, ICON_SIZE, 32) as drawn:
         if not _DrawIconEx(drawn.dc, 0, 0, handle, ICON_SIZE, ICON_SIZE, 0, None, DI_NORMAL):
             return None
         pixels = bytearray(drawn.read())

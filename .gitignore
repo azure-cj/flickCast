@@ -2,6 +2,8 @@
 config.ini
 # How the window of the laptop's app looks.
 look.txt
+# Someone has skipped with a flick, and needs no hint any more.
+skipped.txt
 logs/
 __pycache__/
 

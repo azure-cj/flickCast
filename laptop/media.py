@@ -169,6 +169,7 @@ class Now:
     window: str = ""  # the title of the window in front, if it plays in that one
     start: float = 0.0  # where its player begins to count
     moved: int = 0
+    name: tuple = ("", "")  # title and artist, before the flick, for a song
 
     @property
     def kind(self):
@@ -218,6 +219,7 @@ def skip(way, title="", program=""):
             if not now or not now.kind:
                 return None
             if now.kind == "song":
+                now.name = _name(session)
                 done = session.wait_for(NEXT if way > 0 else PREVIOUS, 1, kind=ctypes.c_ubyte)
                 return now if done else None
             goal = min(now.at + STEP, max(now.at, now.length - 1)) if way > 0 else max(now.at - STEP, 0.0)
