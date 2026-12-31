@@ -2,6 +2,10 @@
 // for an edge. This page only draws it, also while its own window is hidden. The listener gets it as plain
 // dots, puts it on the screen and moves it (glass.py), because the page's window can't be see-through.
 
+// Edge puts a page to sleep that has been out of sight for 15 minutes, which is shorter than most films,
+// but not one that holds a lock.
+navigator.locks.request('awake', () => new Promise(() => {}));
+
 // In px on a stage of 1280 x 720. TALL: how high the shape is. LEANS: how far its edges lean to a side.
 const TALL = 168, LEANS = Math.round(TALL * SLANT), WIDEST = 940, BACKING = 1;
 

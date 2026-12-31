@@ -348,7 +348,10 @@ class Page:
         number = self.send(do, **more)
         with self._news:
             self._news.wait_for(lambda: number in self._drawn or self._orders is None, timeout)
-            return self._drawn.pop(number, None)
+            drawn = self._drawn.pop(number, None)
+        if not drawn:
+            log.info("The ring's page drew nothing for a flick to a side")
+        return drawn
 
     def keep(self, name, data):
         """Hold a picture for the page to fetch. Returns its address."""
