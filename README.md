@@ -100,7 +100,7 @@ A browser counts as one window, whatever tabs it has. The ring itself is drawn b
 
 While one of the laptop's windows fills the screen, flicks to the side go to whatever Windows says is playing, also if that is music behind the window. A shape slides in and says what happened. The seconds of several flicks add up.
 
-- It is a song if there are others before and after it and it is shorter than 10 minutes. Flick right twice for the song before. Everything else is a film, and so is every video on YouTube, because a list there can hold anything.
+- It is a song if there are others before and after it and it is shorter than 10 minutes. Flick right twice for the song before. Everything else is a film, and so is a video on YouTube while it is the one on the screen, because a list there can hold anything.
 - A paused film skips too, as long as it is in the window on the screen.
 - A live stream or an advert often can't be skipped, and some players don't tell Windows what they play. Then the shape says **Nothing to skip**.
 - Netflix stops with an error if another program skips in it, so there flickCast presses the arrow keys instead.
