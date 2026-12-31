@@ -149,10 +149,16 @@ def _name(session, seconds=1.0):
 
 
 def name():
-    """Title and artist of what plays or is paused now. Both can be empty."""
+    """Title and artist of what plays now. Both can be empty, also while a player loads the next song:
+    Windows then names one that was paused long ago."""
     try:
         with _current() as session:
-            return _name(session) if session else ("", "")
+            if session is None:
+                return "", ""
+            with session.get(9) as info:
+                if info.ask(7, ctypes.c_int) not in (CHANGING, PLAYING):
+                    return "", ""
+            return _name(session)
     except OSError:
         return "", ""
 

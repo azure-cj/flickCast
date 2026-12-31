@@ -81,7 +81,7 @@ class Skips:
             if now[0] and now != name:
                 name, settled = now, True
                 show(name[0], said, name[1])
-            elif not settled and passed > RESTARTED:
+            elif now == name and not settled and passed > RESTARTED:
                 settled = True
                 show("From the start", "", ", ".join(filter(None, name)))
 

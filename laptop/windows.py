@@ -360,8 +360,11 @@ def in_front():
 
 
 def title_and_program(hwnd):
-    """The whole title of a window, and the name of its program's file, such as "msedge"."""
-    return _text(_GetWindowText, hwnd, 512), os.path.splitext(os.path.basename(_program(hwnd)))[0]
+    """The whole title of a window, and a name of its program that is also in the one it gives itself for
+    Windows: its file's, such as "msedge", or that of an app from the Store, such as "Microsoft.ZuneVideo"."""
+    path = _program(hwnd)
+    store = re.search(r"\\WindowsApps\\([^_\\]+)_", path)
+    return _text(_GetWindowText, hwnd, 512), store[1] if store else os.path.splitext(os.path.basename(path))[0]
 
 
 def _placement(hwnd):

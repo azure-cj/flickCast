@@ -126,6 +126,22 @@ class MediaCase(unittest.TestCase):
                 self.assertEqual((moved, pressed, len(player.told)), ([10, -10], keys, 2 - len(keys)))
                 pressed.clear()
 
+    def test_the_name_of_what_plays_now(self):
+        """While a player loads the next song, Windows can name one that was paused yesterday."""
+        for state, name in ((media.PLAYING, ("North Pier", "The Night Ferry")), (media.PAUSED, ("", ""))):
+            @contextmanager
+            def current(seconds=1.0):
+                yield FakePlayer(state=state)
+
+            with mock.patch.object(media, "_current", current):
+                self.assertEqual(media.name(), name)
+
+    def test_a_name_for_the_program_of_a_window(self):
+        for path, name in ((r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", "msedge"), ("", ""),
+                           (r"C:\Program Files\WindowsApps\Microsoft.ZuneVideo_10.22_x64__8wekyb3d8bbwe\Video.UI.exe", "Microsoft.ZuneVideo")):
+            with mock.patch.object(glass.windows, "_program", lambda hwnd: path):
+                self.assertEqual(glass.windows.title_and_program(0)[1], name)
+
     def test_nothing_plays_or_nothing_answers(self):
         self.assertIsNone(self.flick(1, None))
         self.assertIsNone(self.flick(1, FakePlayer(does=0)))
